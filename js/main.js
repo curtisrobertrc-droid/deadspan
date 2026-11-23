@@ -5,7 +5,7 @@ import { Ads } from './ads.js';
 import { Payments } from './payments.js';
 import { setSound, setAdMute, unlockAudio, SFX } from './audio.js?v2';
 onAdMute(setAdMute);
-import { Game, fmt, levelInfo, ENDLESS } from './game.js?v9';
+import { Game, fmt, levelInfo, ENDLESS } from './game.js?v10';
 import { loadAssets } from './assets.js?v8';
 import { createMeta } from './meta.js?v13';
 import { CATALOG, CATS, applyTo } from './catalog.js?v8';

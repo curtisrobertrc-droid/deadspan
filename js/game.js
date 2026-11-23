@@ -201,7 +201,8 @@ export class Game {
     const scale = {}; SIM = true; this.fairLog = []; const save = { t: this.t, shake: this.shake };
     try {
       let okRuns = 0;
-      for (let pass = 0; pass < 12; pass++) {
+      // Keep going until a weaker squad survives twice (12 was not enough on late boss levels).
+      for (let pass = 0; pass < 36; pass++) {
         this.setupLevel(L, startSquad, up, scale); this.state = 'play'; this._hc = 0.62; this.lastSeg = -1;
         let t = 0; const end = this.finishAt + 1;
         while (this.state === 'play' && this.dist < end && t < 150) { this.autopilot(); this.update(1 / 30); t += 1 / 30; }
