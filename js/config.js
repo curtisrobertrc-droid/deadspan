@@ -1,7 +1,7 @@
 // Deadspan — runtime config. Everything monetisation-related is OFF until filled in.
 export const CFG = {
   GAME_NAME: 'Deadspan',
-  VERSION: '0.2.2',
+  VERSION: '0.2.3',
   // Telegram bot username (without @), set after Rob creates the bot in @BotFather.
   BOT_USERNAME: 'DeadspanGameBot',
   MINI_APP_SHORT_NAME: '',     // e.g. 'play' (only if created via /newapp)
@@ -22,6 +22,8 @@ export const CFG = {
     { name: 'Deadspan: Outpost', tag: 'Merge tower defence', url: 'https://curtisrobertrc-droid.github.io/deadspan-outpost/', icon: 'https://curtisrobertrc-droid.github.io/deadspan-outpost/assets/icon.svg' },
   ],
 };
+// Shared cross-platform leaderboard. Every build talks to this one base URL.
+export const ARCADE_API = 'https://deadspan-arcade.netlify.app';
 // Dev helpers: ?devads=1 simulates a rewarded ad in a normal browser; ?bot=1 autoplays (for clips/screenshots).
 export const QS = new URLSearchParams(location.search);
 export const DEVOK = !window.PORTAL || QS.get('qa') === '1'; // dev helpers are stripped from portal builds

@@ -11,22 +11,22 @@
 <meta property="og:image" content="assets/cover.png">
 <link rel="icon" href="assets/icon.svg">
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
-<link rel="preload" as="image" href="assets/img/bg.webp?v4" type="image/webp">
-<link rel="stylesheet" href="style.css?v10">
+<link rel="preload" as="image" href="assets/img/bg.webp?v3" type="image/webp">
+<link rel="stylesheet" href="style.css?v14">
 </head>
 <body>
 <div id="wrap"><canvas id="cv"></canvas></div>
 
 <section id="loading" class="screen on">
   <div class="logo">DEAD<span>SPAN</span></div>
-  <div class="loadbar"><div id="loadFill"></div></div>
-  <div class="tag" id="loadTxt">Loading the horde…</div>
+  <div class="loadbar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="loadBar"><div id="loadFill"></div></div>
+  <div class="tag" id="loadTxt">Loading the horde… 0%</div>
 </section>
 
 <section id="menu" class="screen">
-  <div class="top"><span class="pill coinpill"><img src="assets/img/coin.webp" alt="" onerror="this.outerHTML='🪙'"> <b id="menuCoins">0</b></span><button id="btnSound" class="ghost">🔊</button></div>
+  <div class="top"><span class="pill coinpill"><img src="assets/img/coin.webp" alt="" onerror="this.outerHTML='🪙'"> <b id="menuCoins">0</b></span><button id="btnSound" type="button" aria-label="Settings">🔊</button></div>
   <div class="logo">DEAD<span>SPAN</span></div>
-  <div class="tag">Hold the bridge. Grow the squad. Survive the horde.</div>
+  <div class="tag">Hold the bridge.<br>Grow the squad.<br>Survive the horde.</div>
   <div class="lvl">LEVEL <b id="menuLevel">1</b><small id="menuBoss"></small></div>
   <button id="btnPlay" class="big">PLAY ▶</button>
   <button id="btnEndless" class="endless"><b>∞ ENDLESS</b><small id="endlessBest">Waves never stop. How far can you get?</small></button>
@@ -40,28 +40,35 @@
     <button id="btnPass">🎖 Pass<i id="passDot"></i></button>
     <button id="btnRanks">🏆 Ranks</button>
   </div>
-  <div class="how">Drag to move · Your squad fires automatically · Pick the best gate · Shoot gates to raise them</div>
+  <div class="how">Drag to move · Your squad fires automatically · Pick the best gate</div>
   <div id="moreGames"></div>
   <footer><a href="privacy.html">Privacy</a> · <a href="credits.html">Credits</a></footer>
 </section>
 
 <section id="hud" class="screen">
-  <div class="hbar"><span id="hudLevel" class="pill lvlpill">LEVEL 1</span><span class="pill coinpill"><img src="assets/img/coin.webp" alt="" onerror="this.outerHTML='🪙'"> <b id="hudCoins">0</b></span></div>
+  <div class="hbar"><span id="hudLevel" class="pill lvlpill">LEVEL 1</span><button id="btnPause" class="hudbtn" type="button" aria-label="Pause">❚❚</button><span class="pill coinpill"><img src="assets/img/coin.webp" alt="" onerror="this.outerHTML='🪙'"> <b id="hudCoins">0</b></span></div>
   <div class="prog"><div id="hudBar"></div></div>
   <div id="hudWeapon">Rifle</div>
+  <div id="touchPads">
+    <button id="padL" class="pad" type="button" aria-label="Steer left">◀</button>
+    <button id="padR" class="pad" type="button" aria-label="Steer right">▶</button>
+  </div>
 </section>
 
 <section id="result" class="screen">
   <div class="card">
     <h1 id="resTitle">CLEARED!</h1>
     <p id="resSub"></p>
+    <div id="resScore" class="scoreblock"><span>SCORE</span><b id="resScoreN">0</b><small id="resBest"></small></div>
     <div class="coins">🪙 <b id="resCoins">+0</b></div>
-    <div id="resBest" style="display:none"></div>
+    <button id="btnNext" class="big">PLAY AGAIN</button>
+    <div class="row resrow">
+      <button id="btnMenu" type="button">Menu</button>
+      <button id="btnResRanks" type="button">🏆 Ranks</button>
+    </div>
+    <button id="btnShareScore" class="share">📣 Beat my score</button>
     <button id="btnDouble" class="ad">▶ Watch ad: DOUBLE coins</button>
     <button id="btnRevive" class="ad">▶ Watch ad: REVIVE squad</button>
-    <button id="btnShareScore" class="share">📣 Beat my score</button>
-    <button id="btnNext" class="big">NEXT ▶</button>
-    <button id="btnMenu" class="ghost">Menu</button>
   </div>
 </section>
 
@@ -93,7 +100,43 @@
   <button class="ghost" data-close>Close</button>
 </div></div>
 
+<div id="pauseOv">
+  <div class="pauseCard">
+    <h2>PAUSED</h2>
+    <button id="btnResume" class="big" type="button">RESUME</button>
+    <button id="btnPauseSettings" type="button">Settings</button>
+    <button id="btnPauseMenu" class="ghost" type="button">Quit to menu</button>
+  </div>
+</div>
+
+<div id="settings" class="modal"><div class="sheet">
+  <h2>Settings</h2>
+  <label class="setrow">Sound effects<input id="sfxVol" type="range" min="0" max="100" value="80"></label>
+  <label class="setrow">Music<input id="musVol" type="range" min="0" max="100" value="45"></label>
+  <button id="btnMute" class="big" type="button">MUTE</button>
+  <button class="ghost" type="button" data-close>Close</button>
+</div></div>
+
+<div id="board" class="modal"><div class="sheet">
+  <h2>Ranks</h2>
+  <div class="nickrow">
+    <span id="nickAvatar" aria-hidden="true"></span>
+    <div class="who"><small>Playing as</small><b id="nickName">…</b></div>
+    <button id="btnNick" type="button">Change</button>
+  </div>
+  <div id="nickPick" hidden></div>
+  <div class="tabs sm" id="boardTabs">
+    <button id="tabWeek" class="tab on" type="button">Weekly</button>
+    <button id="tabAll" class="tab" type="button">All-time</button>
+  </div>
+  <div id="boardYou" class="pbrow"></div>
+  <div id="boardList" class="lb"></div>
+  <p id="boardNote" class="note"></p>
+  <button id="btnSeason" class="ghost" type="button">Telegram season ranks</button>
+  <button class="ghost" type="button" data-close>Close</button>
+</div></div>
+
 <div id="toast"></div>
-<script type="module" src="js/main.js?v15"></script>
+<script type="module" src="js/main.js?v16"></script>
 </body>
 </html>
