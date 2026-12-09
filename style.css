@@ -2,15 +2,16 @@
 html,body{margin:0;height:100%;background:#14121c;color:#fff;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;overflow:hidden;touch-action:none;overscroll-behavior:none}
 #wrap{position:fixed;inset:0;display:flex;align-items:center;justify-content:center}
 canvas{display:block;touch-action:none}
-.screen{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;pointer-events:none;padding:calc(env(safe-area-inset-top) + 12px) 16px 16px}
-.screen.on{display:flex}
-#menu,#result{pointer-events:auto;background:radial-gradient(ellipse at 50% 30%,rgba(20,18,28,.55),rgba(20,18,28,.92))}
+.screen{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;pointer-events:none;padding:calc(env(safe-area-inset-top) + 12px) 16px 16px;opacity:0;visibility:hidden;transition:opacity .28s ease,visibility .28s linear;z-index:2}
+.screen.on{opacity:1;visibility:visible}
+#menu.on,#result.on,#loading.on{pointer-events:auto}
+#menu,#result{background:transparent}
 #menu{justify-content:center;gap:14px}
-.top{position:absolute;top:calc(env(safe-area-inset-top) + 12px);left:16px;right:16px;display:flex;justify-content:space-between;align-items:center}
+.top{position:absolute;top:calc(env(safe-area-inset-top) + 12px);left:50%;width:min(400px,calc(100vw - 24px));transform:translateX(-50%);display:flex;justify-content:space-between;align-items:center;z-index:2}
 .pill{background:rgba(0,0,0,.55);border:1px solid rgba(255,255,255,.12);border-radius:999px;padding:6px 12px;font-size:15px}
 .logo{font-weight:900;font-size:64px;letter-spacing:-2px;line-height:1;text-shadow:0 6px 0 #000,0 0 30px rgba(126,200,80,.35);transform:rotate(-3deg)}
 .logo span{color:#7ec850}
-.tag{opacity:.85;text-align:center;max-width:300px}
+.tag{opacity:.85;text-align:center;max-width:320px;line-height:1.35}
 .lvl{font-size:22px;font-weight:800;display:flex;flex-direction:column;align-items:center}
 .lvl small{font-size:13px;color:#ffb347;font-weight:700;margin-top:4px}
 button{font:inherit;font-weight:800;color:#fff;border:0;border-radius:14px;padding:12px 16px;background:#2d2a3e;box-shadow:0 4px 0 #0008;cursor:pointer;position:relative}
@@ -18,14 +19,14 @@ button:active{transform:translateY(2px);box-shadow:0 2px 0 #0008}
 button:disabled{opacity:.45}
 button.big{font-size:26px;padding:16px 46px;background:linear-gradient(#7ec850,#4e9a2b);box-shadow:0 6px 0 #2c5d16;animation:pulse 1.4s infinite}
 button.ad{background:linear-gradient(#ffb347,#f0801a);box-shadow:0 4px 0 #8a4300;width:100%}
-button.ghost{background:transparent;box-shadow:none;opacity:.8}
+button.ghost{background:transparent;box-shadow:none;opacity:.9}
 button.buy{min-width:96px;background:#3b6fd8;box-shadow:0 4px 0 #1d3a7a}
 button.buy.star{background:#e0a800;box-shadow:0 4px 0 #7a5c00}
 @keyframes pulse{50%{transform:scale(1.04)}}
 .row{display:flex;gap:8px}
 #dailyDot{position:absolute;top:-4px;right:-4px;width:12px;height:12px;background:#ff3b3b;border-radius:50%;display:none}
 .how{font-size:12px;opacity:.6;text-align:center;max-width:300px}
-footer{position:absolute;bottom:calc(env(safe-area-inset-bottom) + 10px);font-size:12px;opacity:.6}
+footer{position:static;margin-top:8px;font-size:12px;opacity:.95;background:rgba(8,16,28,.78);border-radius:999px;padding:4px 12px}
 footer a{color:#fff}
 .hbar{width:100%;max-width:420px;display:flex;justify-content:space-between;align-items:center;font-weight:900;text-shadow:0 2px 0 #000}
 .prog{width:100%;max-width:420px;height:8px;background:rgba(0,0,0,.5);border-radius:6px;margin-top:8px;overflow:hidden}
@@ -58,7 +59,8 @@ h3{margin:8px 0 0;font-size:14px;opacity:.7}
 
 /* ===== v2 glossy mobile-ad skin ===== */
 html,body{background:#0d2a44}
-#menu,#result{background:linear-gradient(180deg,rgba(8,20,40,.55) 0%,rgba(8,20,40,.15) 35%,rgba(8,20,40,.25) 65%,rgba(8,14,24,.85) 100%)}
+#menu::before,#result::before{content:'';position:absolute;top:0;bottom:0;left:50%;width:min(460px,100%);transform:translateX(-50%);background:linear-gradient(180deg,rgba(8,20,40,.62) 0%,rgba(8,20,40,.18) 34%,rgba(8,20,40,.28) 62%,rgba(8,14,24,.88) 100%);z-index:0;pointer-events:none}
+#menu > *:not(.top),#result > *{position:relative;z-index:1}
 #loading{pointer-events:auto;justify-content:center;gap:18px;background:radial-gradient(ellipse at 50% 40%,#1d4f80,#081a2e)}
 .loadbar{width:240px;height:22px;border-radius:12px;background:#06182b;border:3px solid #0a0f18;box-shadow:inset 0 2px 4px #000a;overflow:hidden}
 #loadFill{height:100%;width:0;background:linear-gradient(#ffe27a,#ffb300 55%,#e08a00);box-shadow:inset 0 2px 0 #fff8;transition:width .15s}
@@ -77,7 +79,7 @@ button.big{font-size:30px;padding:14px 52px;border-radius:20px;background:linear
 button.ad{background:linear-gradient(#ffd36b 0%,#ffa526 48%,#f08a00 52%,#ff9f1a 100%);color:#fff}
 button.buy{background:linear-gradient(#6fb6ff 0%,#2f80ed 48%,#1d66d0 52%,#2a74e0 100%)}
 button.buy.star{background:linear-gradient(#ffe58a 0%,#f5bd1f 48%,#de9f00 52%,#ebb000 100%)}
-button.ghost{border:0;background:transparent;box-shadow:none;opacity:.9;text-decoration:underline}
+button.ghost{border:2px solid rgba(255,255,255,.2);background:rgba(10,15,24,.35);box-shadow:none;opacity:1;text-decoration:none}
 #btnSound{border:3px solid #0a0f18;background:linear-gradient(#24324f,#121a2c);box-shadow:0 3px 0 #0a0f18;padding:6px 10px;text-decoration:none}
 .row button{font-size:15px;padding:11px 13px}
 .card,.sheet{background:linear-gradient(#2b3c60,#18223a);border:3px solid #0a0f18;box-shadow:inset 0 3px 0 rgba(255,255,255,.12),0 8px 0 #0a0f18,0 14px 30px rgba(0,0,0,.5)}
@@ -96,9 +98,11 @@ h1.win{color:#9cf05a}h1.lose{color:#ff6b5a}
 /* web-portal builds (CrazyGames / Poki / itch.io): art-filled side bars in landscape, pause overlay */
 body.portal #wrap::before{content:'';position:absolute;inset:-40px;background:url(assets/img/bg.webp) center/cover;filter:blur(22px) brightness(.5) saturate(1.2)}
 body.portal #wrap canvas{position:relative;box-shadow:0 0 40px rgba(0,0,0,.6)}
-#pauseOv{position:fixed;inset:0;z-index:50;display:none;align-items:center;justify-content:center;background:rgba(8,12,24,.6);font:900 44px system-ui,sans-serif;color:#fff;text-align:center;text-shadow:0 4px 0 #0a0f18}
+#pauseOv{position:fixed;inset:0;z-index:40;display:none;align-items:center;justify-content:center;background:rgba(8,12,24,.55);padding:16px}
 #pauseOv.on{display:flex}
-#pauseOv small{display:block;font-size:16px;opacity:.85;margin-top:6px;text-shadow:none}
+.pauseCard{width:min(340px,100%);display:flex;flex-direction:column;gap:10px;align-items:stretch;text-align:center;background:linear-gradient(#2b3c60,#18223a);border:3px solid #0a0f18;border-radius:22px;padding:22px 18px;box-shadow:inset 0 3px 0 rgba(255,255,255,.12),0 8px 0 #0a0f18}
+.pauseCard h2{justify-content:center;font-size:36px;letter-spacing:1px}
+.pauseCard .big{font-size:24px}
 /* ---- meta layer: style shop, season pass, leaderboards ---- */
 #passDot{position:absolute;top:-4px;right:-4px;width:12px;height:12px;background:#ff3b3b;border-radius:50%;display:none}
 #btnPass{position:relative}
@@ -176,10 +180,52 @@ button{text-shadow:0 1px 0 rgba(0,0,0,.35)}
 button.endless{display:flex;flex-direction:column;align-items:center;gap:2px;padding:9px 26px;margin-top:-4px;background:linear-gradient(#b48cff 0%,#7b4fe0 48%,#6438cc 52%,#7444d8 100%);box-shadow:inset 0 3px 0 rgba(255,255,255,.35),inset 0 -3px 0 rgba(0,0,0,.2),0 5px 0 #0a0f18}
 button.endless b{font-size:20px;letter-spacing:1px}
 button.endless small{font-size:11px;font-weight:700;opacity:.92}
-#resBest{font-weight:800;font-size:15px;color:#ffd36b}
+.scoreblock{display:flex;flex-direction:column;align-items:center;gap:2px}
+.scoreblock span{font-size:12px;letter-spacing:2px;font-weight:800;opacity:.75}
+.scoreblock b{font-size:42px;line-height:1;font-weight:900;-webkit-text-stroke:1.5px #0a0f18;paint-order:stroke fill}
+.scoreblock small{font-weight:800;font-size:15px;color:#ffd36b}
+.scoreblock.fresh b{color:#ffd36b}
+.resrow{width:100%}
+.resrow button{flex:1}
 .tabs.modes{margin-bottom:2px}
 .tabs.modes .tab.on{background:linear-gradient(#b48cff,#6438cc);color:#fff}
 .card button.big{padding:14px 18px;white-space:nowrap}
 /* short screens (Telegram's header eats ~60px): keep the whole menu on screen */
+@media (min-height:780px){#menu{padding-bottom:calc(env(safe-area-inset-bottom) + 56px)}}
 @media (max-height:800px){#menu{gap:10px}#menu .logo{font-size:56px}.lvl{padding:5px 18px;font-size:19px}#menu button.big{font-size:26px;padding:11px 46px}.row button{padding:9px 12px}button.endless{padding:7px 22px}}
-@media (max-height:730px){#menu .how,#moreGames{display:none}#menu .logo{font-size:46px}#menu .tag{font-size:13px}#menu{gap:8px;justify-content:flex-start;padding-top:calc(env(safe-area-inset-top) + 64px)}}
+@media (max-height:730px){#menu .how,#moreGames{display:none}#menu .logo{font-size:46px}#menu .tag{font-size:13px}#menu{gap:8px;justify-content:flex-start;padding-top:calc(env(safe-area-inset-top) + 56px);overflow-y:auto}.scoreblock b{font-size:32px}.card{padding:16px;gap:8px}#menu footer{margin-top:4px}}
+@media (prefers-reduced-motion:reduce){.screen,.card,button.big{animation:none;transition:none}}
+
+/* letterbox: the portrait playfield stays, the sides show the bridge art */
+body:not(.portal) #wrap::before{content:'';position:absolute;inset:-24px;background:url(assets/img/bg.webp?v3) center/cover;filter:blur(16px) brightness(.42) saturate(1.15);transform:scale(1.06);z-index:0}
+body:not(.portal) #wrap canvas{position:relative;z-index:1;box-shadow:0 0 0 2px rgba(0,0,0,.35),0 18px 50px rgba(0,0,0,.45)}
+.row{width:min(360px,100%)}
+.row button{flex:1;min-height:48px;white-space:nowrap;font-size:14px}
+#btnSound{min-width:46px}
+.hudbtn{pointer-events:auto;padding:4px 12px;font-size:14px;letter-spacing:1px;border-radius:999px}
+#touchPads{display:none}
+@media (pointer:coarse){
+  #hud.on #touchPads{display:block}
+}
+.pad{position:absolute;bottom:calc(env(safe-area-inset-bottom) + 16px);width:84px;height:84px;border-radius:50%;font-size:30px;padding:0;z-index:3;pointer-events:auto;opacity:.94}
+#padL{left:max(12px,calc(50% - 210px))}
+#padR{right:max(12px,calc(50% - 210px))}
+.setrow{display:flex;flex-direction:column;gap:6px;text-align:left;font-weight:800;font-size:14px}
+input[type=range]{width:100%;accent-color:#7ec850;touch-action:pan-x;pointer-events:auto;height:28px}
+.nickrow{display:flex;align-items:center;gap:10px;background:#0f1729;border-radius:14px;padding:8px 10px}
+.nickrow .who{flex:1;text-align:left;display:flex;flex-direction:column}
+.nickrow small{font-size:11px;opacity:.7}
+#nickAvatar{font-size:26px;width:36px;text-align:center}
+#nickPick{display:flex;flex-direction:column;gap:8px}
+.nickcols{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.nickcols > div{display:flex;flex-direction:column;gap:4px;max-height:180px;overflow:auto}
+.nickcols button,.avatars button{font-size:13px;padding:8px 6px}
+.nickcols button.on,.avatars button.on{background:linear-gradient(#b4f26b,#4fae17);color:#12300a}
+.avatars{display:flex;gap:6px;flex-wrap:wrap}
+.avatars button{width:44px;height:44px;padding:0;font-size:20px}
+.nicktools{display:flex;gap:8px}
+.nicktools button{flex:1}
+#boardList .pl{display:block;font-size:10px;opacity:.65;font-weight:700}
+body.arcade #btnInvite,body.arcade #invite,body.arcade button.ad{display:none !important}
+#settings.modal,#board.modal{z-index:60}
+#loading{z-index:6}

@@ -3,20 +3,30 @@ import { IS_PORTAL, TARGET, gameplay, loadingDone, PortalAds, onAdMute, portalSc
 import { tg, initPlatform, inTelegram, loadLocal, loadCloud, save, haptic, startParam, shareInvite, copyInvite, inviteLink, userId } from './platform.js';
 import { Ads } from './ads.js';
 import { Payments } from './payments.js';
-import { setSound, setAdMute, unlockAudio, SFX } from './audio.js?v2';
+import { setSound, setAdMute, setSfxVolume, setMusicVolume, unlockAudio, startMusic, SFX } from './audio.js?v3';
 onAdMute(setAdMute);
-import { Game, fmt, levelInfo, ENDLESS } from './game.js?v10';
+import { Game, fmt, levelInfo, ENDLESS } from './game.js?v11';
+import { isArcadeContext, detectPlatform, loadWordBank, loadProfile, saveProfile, currentWords, ensureNickname, nicknameOf, AVATARS, scoreOf, fmtScore, recordLocal, fetchScores, submitScore, notifyParent, isoWeek, parseWords } from './arcade.js?v1';
 import { loadAssets } from './assets.js?v8';
 import { createMeta } from './meta.js?v13';
 import { CATALOG, CATS, applyTo } from './catalog.js?v8';
 
 initPlatform();
 const $ = s => document.querySelector(s);
-const DEF = { v: 1, level: 1, coins: 0, best: 0, up: { rate: 0, dmg: 0, squad: 0 }, daily: { last: '', streak: 0 }, runs: 0, sound: true, refClaimed: false, created: Date.now() };
+const DEF = { v: 1, level: 1, coins: 0, best: 0, up: { rate: 0, dmg: 0, squad: 0 }, daily: { last: '', streak: 0 }, runs: 0, sound: true, sfx: 80, music: 45, refClaimed: false, created: Date.now() };
 let S = Object.assign({}, DEF, loadLocal() || {}); S.up = Object.assign({}, DEF.up, S.up); S.daily = Object.assign({}, DEF.daily, S.daily);
 const persist = () => save(S);
-loadCloud().then(c => { if (c && (c.level > S.level || (c.level === S.level && c.coins > S.coins))) { const ref = S.referrer, pend = S.refPending, paid = S.refInviteePaid; S = Object.assign({}, DEF, c); S.up = Object.assign({}, DEF.up, c.up); S.daily = Object.assign({}, DEF.daily, c.daily); if (ref && !S.referrer) { S.referrer = ref; S.refPending = S.refPending || pend; S.refInviteePaid = S.refInviteePaid || paid; } persist(); refresh(); if (typeof meta !== "undefined") meta.reapply(); } });
-setSound(S.sound);
+loadCloud().then(c => { if (c && (c.level > S.level || (c.level === S.level && c.coins > S.coins))) { const ref = S.referrer, pend = S.refPending, paid = S.refInviteePaid; S = Object.assign({}, DEF, c); S.up = Object.assign({}, DEF.up, c.up); S.daily = Object.assign({}, DEF.daily, c.daily); if (ref && !S.referrer) { S.referrer = ref; S.refPending = S.refPending || pend; S.refInviteePaid = S.refInviteePaid || paid; } persist(); applyAudio(); refresh(); if (typeof meta !== "undefined") meta.reapply(); } });
+function applyAudio() {
+  setSound(S.sound !== false);
+  setSfxVolume((S.sfx ?? 80) / 100);
+  setMusicVolume((S.music ?? 45) / 100);
+  const mute = $('#btnMute'); if (mute) mute.textContent = S.sound === false ? 'UNMUTE' : 'MUTE';
+  const icon = $('#btnSound'); if (icon) icon.textContent = S.sound === false ? '🔇' : '🔊';
+}
+applyAudio();
+const ARCADE = isArcadeContext();
+if (ARCADE) document.body.classList.add('arcade');
 
 // Store the referrer locally. Coin rewards (both players, once the invitee finishes level 1) are paid by the Worker when leaderboards are on; until then they are queued quietly.
 {
@@ -75,7 +85,7 @@ let revived = false;
 let lastWin = false, lastReviveOffer = -1e9;
 async function play(m) {
   mode = m === 'endless' ? 'endless' : 'campaign';
-  unlockAudio(); haptic('medium'); revived = false;
+  unlockAudio(); startMusic(); haptic('medium'); revived = false;
   if (IS_PORTAL) await PortalAds.beforePlay({ afterWin: lastWin });
   show('hud'); $('#hudWeapon').textContent = 'Rifle';
   game.banked = 0;
@@ -84,7 +94,24 @@ async function play(m) {
   game.runT0 = game.t; gameplay(true);
 }
 
-function show(id) { for (const el of document.querySelectorAll('.screen')) el.classList.toggle('on', el.id === id); }
+function show(id) {
+  for (const el of document.querySelectorAll('.screen')) el.classList.toggle('on', el.id === id);
+  document.body.classList.toggle('playing', id === 'hud');
+  if (id !== 'hud') { const po = $('#pauseOv'); if (po) po.classList.remove('on'); game.steer = 0; }
+}
+function presentScore(r) {
+  const score = scoreOf(r);
+  const runMs = Math.max(0, Math.round((game.t - (game.runT0 || game.t)) * 1000));
+  const local = recordLocal(r.endless ? 'endless' : 'campaign', score);
+  const n = $('#resScoreN'); if (n) n.textContent = fmtScore(score);
+  const rb = $('#resBest');
+  rb.style.display = '';
+  rb.textContent = score > 0 && local.isBest ? 'NEW BEST' : 'Best ' + fmtScore(local.all);
+  const block = $('#resScore'); if (block) block.classList.toggle('fresh', !!(score > 0 && local.isBest));
+  if (score > 0) { notifyParent(score); submitScore({ score, runMs }).catch(() => {}); }
+  return score;
+}
+function adsOn() { return !ARCADE && Ads.available(); }
 if (DEVOK) window.__fps = () => game.fps;
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('on'), 2600); }
 
@@ -99,7 +126,7 @@ function refresh() {
   $('#menuBoss').textContent = levelInfo(S.level).boss ? '☠ BOSS LEVEL' : `Boss in ${5 - (S.level % 5)} level${5 - (S.level % 5) === 1 ? '' : 's'}`;
   $('#dailyDot').style.display = dailyReady() ? 'block' : 'none';
   if (typeof meta !== 'undefined') $('#passDot').style.display = meta.claimable() ? 'block' : 'none';
-  $('#btnSound').textContent = S.sound ? '🔊' : '🔇';
+  const icon = $('#btnSound'); if (icon) icon.textContent = S.sound === false ? '🔇' : '🔊';
   { const e = endlessDay(); const eb = $('#endlessBest'); if (eb) eb.textContent = e.best ? `Best: wave ${e.best} · ${fmtDist(e.bestDist)}` : 'Waves never stop. How far can you get?'; }
   $('#shopCoins').textContent = fmt(S.coins);
   const list = $('#upList'); list.innerHTML = '';
@@ -138,6 +165,7 @@ function showResult(r) {
   if (r.win && levelInfo(r.L).boss) happytime();
   $('#resSub').textContent = r.win ? `Level ${r.L} · ${r.kills} zombies · peak squad ${fmt(r.peak)}` : `Level ${r.L} · ${Math.round(r.progress * 100)}% across · ${r.kills} zombies`;
   $('#resCoins').textContent = '+' + fmt(r.coins);
+  presentScore(r);
   // bank coins straight away (closing the app on this screen used to lose them); a revive only banks the new coins
   const earned = Math.max(0, r.coins - (game.banked || 0)); game.banked = r.coins;
   // season XP + personal best / leaderboard (score = levels cleared x10000 + run points)
@@ -148,17 +176,17 @@ function showResult(r) {
   S.coins += earned; if (r.win) { S.level = Math.max(S.level, r.L + 1); S.best = Math.max(S.best, r.L); } persist(); refresh();
   let doubled = false; const collect = mult => { if (mult > 1 && !doubled) { doubled = true; S.coins += earned * (mult - 1); persist(); refresh(); } };
   const adBtn = $('#btnDouble'), revBtn = $('#btnRevive');
-  adBtn.style.display = Ads.available() && earned > 0 ? '' : 'none';
+  adBtn.style.display = adsOn() && earned > 0 ? '' : 'none';
   // portals: don't offer a revive ad on every death (CrazyGames rule), at most one offer every 3 minutes
-  const offerRevive = !r.win && !revived && Ads.available() && (!IS_PORTAL || performance.now() - lastReviveOffer > 180000);
+  const offerRevive = !r.win && !revived && adsOn() && (!IS_PORTAL || performance.now() - lastReviveOffer > 180000);
   if (offerRevive && IS_PORTAL) lastReviveOffer = performance.now();
   revBtn.style.display = offerRevive ? '' : 'none';
   adBtn.onclick = async () => { adBtn.disabled = true; const ok = await Ads.showRewarded(); adBtn.disabled = false; if (ok) { collect(2); SFX.coin(); toast(`Doubled! +${fmt(earned * 2)} coins`); adBtn.style.display = 'none'; $('#resCoins').textContent = '+' + fmt(earned * 2); } else toast('No ad available right now'); };
   revBtn.onclick = async () => { revBtn.disabled = true; const ok = await Ads.showRewarded(); revBtn.disabled = false; if (ok) { revived = true; lastWin = false; show('hud'); game.revive(); gameplay(true); } else toast('No ad available right now'); };
-  $('#btnNext').textContent = r.win ? `NEXT: LEVEL ${r.L + 1} ▶` : 'TRY AGAIN ↻';
+  $('#btnNext').textContent = r.win ? `NEXT: LEVEL ${r.L + 1} ▶` : 'PLAY AGAIN';
   $('#btnNext').onclick = () => { collect(1); play(); };
-  $('#resBest').style.display = 'none';
   $('#btnMenu').onclick = () => { collect(1); refresh(); show('menu'); };
+  const ranks = $('#btnResRanks'); if (ranks) ranks.onclick = () => openBoard();
   const shareBtn = $('#btnShareScore');
   if (shareBtn) {
     shareBtn.style.display = IS_PORTAL ? 'none' : '';
@@ -189,18 +217,21 @@ function showEndlessResult(r) {
   $('#resTitle').textContent = 'RUN OVER!'; $('#resTitle').className = 'lose';
   $('#resSub').textContent = `Endless · wave ${r.wave} · ${fmtDist(r.dist)} · ${r.kills} zombies`;
   $('#resCoins').textContent = '+' + fmt(game.banked);
-  const rb = $('#resBest'); rb.style.display = ''; rb.textContent = isBest ? '🏅 NEW BEST!' : `Best: wave ${e.best} · ${fmtDist(e.bestDist)}`;
+  presentScore(r);
+  const rb = $('#resBest'); rb.style.display = '';
+  rb.textContent = (isBest ? 'NEW BEST · ' : 'Best ') + `wave ${e.best} · ${fmtDist(e.bestDist)}`;
   if (endlessRoom() <= 0) rb.textContent += ' · daily endless coins reached (campaign still pays)';
   let doubled = false; const adBtn = $('#btnDouble'), revBtn = $('#btnRevive');
-  adBtn.style.display = Ads.available() && earned > 0 ? '' : 'none';
+  adBtn.style.display = adsOn() && earned > 0 ? '' : 'none';
   adBtn.onclick = async () => { adBtn.disabled = true; const ok = await Ads.showRewarded(); adBtn.disabled = false; if (ok && !doubled) { doubled = true; S.coins += earned; persist(); refresh(); SFX.coin(); toast(`Doubled! +${fmt(earned * 2)} coins`); adBtn.style.display = 'none'; $('#resCoins').textContent = '+' + fmt(game.banked + earned); } else if (!ok) toast('No ad available right now'); };
-  const offerRevive = !revived && Ads.available() && (!IS_PORTAL || performance.now() - lastReviveOffer > 180000);
+  const offerRevive = !revived && adsOn() && (!IS_PORTAL || performance.now() - lastReviveOffer > 180000);
   if (offerRevive && IS_PORTAL) lastReviveOffer = performance.now();
   revBtn.style.display = offerRevive ? '' : 'none';
   revBtn.onclick = async () => { revBtn.disabled = true; const ok = await Ads.showRewarded(); revBtn.disabled = false; if (ok) { revived = true; show('hud'); game.revive(); gameplay(true); } else toast('No ad available right now'); };
-  $('#btnNext').textContent = 'RUN AGAIN ↻';
+  $('#btnNext').textContent = 'PLAY AGAIN';
   $('#btnNext').onclick = () => play('endless');
   $('#btnMenu').onclick = () => { refresh(); show('menu'); };
+  const ranksE = $('#btnResRanks'); if (ranksE) ranksE.onclick = () => openBoard();
   const shareBtn = $('#btnShareScore');
   if (shareBtn) { shareBtn.style.display = IS_PORTAL ? 'none' : ''; shareBtn.onclick = () => doShare(`I survived ${r.wave} waves (${fmtDist(r.dist)}) in Deadspan Endless! Think you can last longer? 🧟`); }
   show('result');
@@ -221,7 +252,7 @@ function openDaily() {
   $('#dailyDays').innerHTML = Array.from({ length: 7 }, (_, i) => `<div class="day ${i < done ? 'got' : ''} ${dailyReady() && i === done ? 'now' : ''}">D${i + 1}</div>`).join('');
   $('#dailyAmt').textContent = dailyReady() ? `🪙 ${fmt(amt)}` : 'Come back tomorrow!';
   $('#btnClaim').style.display = dailyReady() ? '' : 'none';
-  $('#btnClaim2').style.display = dailyReady() && Ads.available() ? '' : 'none';
+  $('#btnClaim2').style.display = dailyReady() && adsOn() ? '' : 'none';
   const claim = mult => { S.coins += amt * mult; S.daily = { last: today(), streak: st }; persist(); refresh(); SFX.coin(); haptic('success'); toast(`+${fmt(amt * mult)} coins · ${st}-day streak`); $('#daily').classList.remove('on'); };
   $('#btnClaim').onclick = () => claim(1);
   $('#btnClaim2').onclick = async () => { const ok = await Ads.showRewarded(); if (ok) claim(2); else toast('No ad available right now'); };
@@ -279,17 +310,164 @@ function openInvite() {
   syncInvites();
 }
 
+function openSettings() {
+  unlockAudio(); startMusic();
+  const sx = $('#sfxVol'), mu = $('#musVol');
+  if (sx) sx.value = S.sfx ?? 80;
+  if (mu) mu.value = S.music ?? 45;
+  applyAudio();
+  $('#settings').classList.add('on');
+}
+function paintNick() {
+  const p = ensureNickname();
+  const name = $('#nickName'), av = $('#nickAvatar');
+  if (name) name.textContent = nicknameOf(p);
+  if (av) av.textContent = p.avatar || '';
+}
+function renderPicker() {
+  const box = $('#nickPick'); if (!box) return;
+  box.hidden = false; box.replaceChildren();
+  const words = currentWords();
+  const p = loadProfile();
+  const tools = document.createElement('div'); tools.className = 'nicktools';
+  const shuffle = document.createElement('button'); shuffle.type = 'button'; shuffle.textContent = 'Shuffle';
+  shuffle.onclick = () => {
+    const w = currentWords(); const prof = loadProfile();
+    prof.adj = w.adjectives[Math.floor(Math.random() * w.adjectives.length)];
+    prof.noun = w.nouns[Math.floor(Math.random() * w.nouns.length)];
+    saveProfile(prof); paintNick(); renderPicker();
+  };
+  const done = document.createElement('button'); done.type = 'button'; done.textContent = 'Done';
+  done.onclick = () => { box.hidden = true; };
+  tools.append(shuffle, done); box.appendChild(tools);
+  const avs = document.createElement('div'); avs.className = 'avatars';
+  for (const em of AVATARS) {
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = em;
+    if (em === p.avatar) b.className = 'on';
+    b.onclick = () => { const prof = loadProfile(); prof.avatar = em; saveProfile(prof); paintNick(); renderPicker(); };
+    avs.appendChild(b);
+  }
+  box.appendChild(avs);
+  const cols = document.createElement('div'); cols.className = 'nickcols';
+  for (const kind of ['adjectives', 'nouns']) {
+    const col = document.createElement('div');
+    for (const w of words[kind]) {
+      const b = document.createElement('button'); b.type = 'button'; b.textContent = w;
+      if (w === p[kind === 'adjectives' ? 'adj' : 'noun']) b.className = 'on';
+      b.onclick = () => {
+        const prof = loadProfile();
+        if (kind === 'adjectives') prof.adj = w; else prof.noun = w;
+        saveProfile(prof); paintNick(); renderPicker();
+      };
+      col.appendChild(b);
+    }
+    cols.appendChild(col);
+  }
+  box.appendChild(cols);
+  if (words.source === 'fallback') {
+    const note = document.createElement('p'); note.className = 'note';
+    note.textContent = 'Using the offline word list. Names are still picked from the list, never typed.';
+    box.appendChild(note);
+  }
+}
+let boardPeriod = 'week';
+async function loadBoard() {
+  const list = $('#boardList'), note = $('#boardNote'), you = $('#boardYou');
+  if (!list || !you) return;
+  const p = loadProfile();
+  you.replaceChildren();
+  const lab = document.createElement('span');
+  lab.textContent = boardPeriod === 'week' ? 'Your best this week' : 'Your best';
+  const val = document.createElement('b');
+  const showWeek = boardPeriod === 'week';
+  const mine = showWeek ? (p.bestWk === isoWeek() ? (p.bestWeek || 0) : 0) : (p.bestAll || 0);
+  val.textContent = mine ? fmtScore(mine) : '—';
+  you.append(lab, val);
+  list.replaceChildren();
+  const waiting = document.createElement('p'); waiting.className = 'note'; waiting.textContent = 'Loading…';
+  list.appendChild(waiting);
+  if (note) note.textContent = '';
+  const data = await fetchScores(boardPeriod);
+  list.replaceChildren();
+  if (!data) {
+    if (note) note.textContent = 'Can’t reach the ranks right now. Your best on this device is still here.';
+    return;
+  }
+  if (note) note.textContent = data.weekKey && boardPeriod === 'week' ? 'Week ' + data.weekKey : '';
+  if (!data.entries.length) {
+    const empty = document.createElement('p'); empty.className = 'note';
+    empty.textContent = boardPeriod === 'week' ? 'No scores yet this week. Finish a run to be first.' : 'No scores yet. Finish a run to be first.';
+    list.appendChild(empty);
+    return;
+  }
+  const mineName = nicknameOf(p);
+  data.entries.forEach((e, i) => {
+    if (!e || typeof e !== 'object') return;
+    const row = document.createElement('div'); row.className = 'lbr' + (e.nickname === mineName ? ' me' : '');
+    const rk = document.createElement('span'); rk.className = 'rk'; rk.textContent = String(i + 1);
+    const nm = document.createElement('span'); nm.className = 'nm';
+    const who = document.createElement('span'); who.textContent = (e.avatar ? e.avatar + ' ' : '') + (e.nickname || 'Player');
+    nm.appendChild(who);
+    if (e.platform) { const pl = document.createElement('small'); pl.className = 'pl'; pl.textContent = String(e.platform); nm.appendChild(pl); }
+    const sc = document.createElement('b'); sc.textContent = fmtScore(e.score);
+    row.append(rk, nm, sc); list.appendChild(row);
+  });
+}
+function openBoard() {
+  paintNick();
+  const pick = $('#nickPick'); if (pick) pick.hidden = true;
+  $('#tabWeek').classList.toggle('on', boardPeriod === 'week');
+  $('#tabAll').classList.toggle('on', boardPeriod === 'all');
+  $('#board').classList.add('on');
+  loadBoard();
+}
+function setPause(v) {
+  const pv = $('#pauseOv'); if (!pv) return;
+  if (!$('#hud').classList.contains('on')) return;
+  if (v && game.state !== 'play') return;
+  if (!v && game.state !== 'paused') return;
+  game.pause(v); game.steer = 0; pv.classList.toggle('on', v); gameplay(!v);
+}
+function bindPad(el, dir) {
+  if (!el) return;
+  const down = e => { e.preventDefault(); el.setPointerCapture && el.setPointerCapture(e.pointerId); game.steer = dir; unlockAudio(); };
+  const up = e => { if (e && e.pointerId != null && el.hasPointerCapture && el.hasPointerCapture(e.pointerId)) el.releasePointerCapture(e.pointerId); if (game.steer === dir) game.steer = 0; };
+  el.addEventListener('pointerdown', down);
+  el.addEventListener('pointerup', up);
+  el.addEventListener('pointercancel', up);
+}
+
 $('#btnStyle').onclick = () => meta.open('daily');
 $('#btnPass').onclick = () => meta.open('pass');
-$('#btnRanks').onclick = () => meta.open('ranks');
+$('#btnRanks').onclick = () => openBoard();
 $('#btnPlay').onclick = () => play();
 $('#btnEndless').onclick = () => play('endless');
 $('#btnShop').onclick = () => { refresh(); $('#shop').classList.add('on'); };
 $('#btnDaily').onclick = openDaily;
-$('#btnInvite').onclick = openInvite;
+$('#btnInvite').onclick = () => { if (ARCADE) return; openInvite(); };
 $('#btnShareInvite').onclick = () => doShare(`I'm holding the bridge in Deadspan. Bet you can't beat level ${S.best || S.level}! 🧟`);
 $('#btnCopyInvite').onclick = async () => { const r = await copyInvite(CFG.BOT_USERNAME, `I'm holding the bridge in Deadspan. Bet you can't beat my score! 🧟`); toast(r.ok ? 'Link copied — send it to a friend!' : 'Could not copy the link'); };
-$('#btnSound').onclick = () => { S.sound = !S.sound; setSound(S.sound); persist(); refresh(); };
+$('#btnSound').onclick = () => openSettings();
+$('#btnMute').onclick = () => { S.sound = !S.sound; applyAudio(); persist(); if (S.sound !== false) { unlockAudio(); startMusic(); } };
+$('#sfxVol').oninput = () => { S.sfx = +$('#sfxVol').value; if ((S.sfx > 0 || (S.music ?? 0) > 0) && S.sound === false) S.sound = true; applyAudio(); persist(); };
+$('#musVol').oninput = () => { S.music = +$('#musVol').value; if ((S.music > 0 || (S.sfx ?? 0) > 0) && S.sound === false) S.sound = true; applyAudio(); persist(); };
+$('#btnNick').onclick = () => { const box = $('#nickPick'); if (box && !box.hidden) { box.hidden = true; return; } renderPicker(); };
+$('#tabWeek').onclick = () => { boardPeriod = 'week'; $('#tabWeek').classList.add('on'); $('#tabAll').classList.remove('on'); loadBoard(); };
+$('#tabAll').onclick = () => { boardPeriod = 'all'; $('#tabAll').classList.add('on'); $('#tabWeek').classList.remove('on'); loadBoard(); };
+const seasonBtn = $('#btnSeason');
+if (seasonBtn) { seasonBtn.style.display = inTelegram && CFG.LEADERBOARDS ? '' : 'none'; seasonBtn.onclick = () => { $('#board').classList.remove('on'); meta.open('ranks'); }; }
+$('#btnPause').onclick = e => { e.stopPropagation(); setPause(true); };
+$('#btnResume').onclick = () => setPause(false);
+$('#btnPauseSettings').onclick = () => openSettings();
+$('#btnPauseMenu').onclick = () => { game.steer = 0; game.state = 'idle'; $('#pauseOv').classList.remove('on'); gameplay(false); refresh(); show('menu'); };
+$('#pauseOv').addEventListener('pointerdown', e => { if (e.target === $('#pauseOv')) setPause(false); });
+bindPad($('#padL'), -1); bindPad($('#padR'), 1);
+window.addEventListener('keydown', e => {
+  if (e.key === 'Escape' || e.key === 'p' || e.key === 'P') {
+    if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+    if ($('#hud').classList.contains('on') && (game.state === 'play' || game.state === 'paused')) { e.preventDefault(); setPause(game.state === 'play'); }
+  }
+});
 for (const b of document.querySelectorAll('[data-close]')) b.onclick = () => b.closest('.modal').classList.remove('on');
 document.addEventListener('visibilitychange', () => { const po = document.getElementById('pauseOv'); if (document.hidden || !(po && po.classList.contains('on'))) game.pause(document.hidden); });
 if (inTelegram && window.Telegram.WebApp.onEvent) window.Telegram.WebApp.onEvent('viewportChanged', () => game.resize());
@@ -297,21 +475,26 @@ if (IS_PORTAL) {
   // no Telegram invites, no Stars shop, no cross-links or outgoing links on web portals
   for (const sel of ['#btnInvite', '#btnShareScore', '#starList', '#moreGames', '#menu footer']) { const el = $(sel); if (el) el.style.display = 'none'; }
   const sl = $('#starList'); if (sl && sl.previousElementSibling && sl.previousElementSibling.tagName === 'H3') sl.previousElementSibling.style.display = 'none';
-  // Poki/CrazyGames ad UX: 🎬 icon on every rewarded button, plain continue button above them
   for (const b of document.querySelectorAll('button.ad')) b.textContent = b.textContent.replace(/^▶/, '🎬');
-  const nx = $('#btnNext'), first = $('#btnDouble'); if (nx && first) first.parentNode.insertBefore(nx, first);
-  // Esc / P pauses (keyboard players), tap or key resumes
-  const pv = document.createElement('div'); pv.id = 'pauseOv'; pv.innerHTML = '<div>PAUSED<small>Tap or press Esc to resume</small></div>'; document.body.appendChild(pv);
-  const setPause = v => { if (!$('#hud').classList.contains('on')) return; if (v && game.state !== 'play') return; if (!v && game.state !== 'paused') return; game.pause(v); pv.classList.toggle('on', v); gameplay(!v); };
-  window.addEventListener('keydown', e => { if (e.key === 'Escape' || e.key === 'p' || e.key === 'P') setPause(game.state === 'play'); });
-  pv.onclick = () => setPause(false);
 }
 Ads.preload();
 if (!IS_PORTAL) Payments.claim().then(c => { if (c && ((c.items || []).length || c.premium)) { applyGrant(c); toast('Purchase delivered!'); } });
 meta.checkRewards();
 syncInvites();
 refresh();
-loadAssets(p => { $('#loadFill').style.width = Math.round(p * 100) + '%'; }).then(() => {
+ensureNickname();
+paintNick();
+loadWordBank().then(() => paintNick()).catch(() => {});
+const loadT0 = performance.now();
+loadAssets(p => {
+  const pct = Math.round(p * 100);
+  $('#loadFill').style.width = pct + '%';
+  const bar = $('#loadBar'); if (bar) bar.setAttribute('aria-valuenow', String(pct));
+  const txt = $('#loadTxt'); if (txt) txt.textContent = p < 1 ? `Loading the horde… ${pct}%` : 'Ready';
+}).then(async () => {
+  const wait = 380 - (performance.now() - loadT0);
+  if (wait > 0) await new Promise(r => setTimeout(r, wait));
   game.bg = null; meta.reapply(); show('menu'); loadingDone();
   if (AUTOPLAY) setTimeout(play, 400);
 });
+if (DEVOK) window.__board = { detectPlatform, isArcadeContext, scoreOf, loadProfile, submitScore, notifyParent, fetchScores, parseWords, fmtScore };

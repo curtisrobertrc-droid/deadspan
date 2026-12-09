@@ -3,7 +3,7 @@
 import { AUTOPLAY } from './config.js';
 import { IMG, BG, pick } from './assets.js?v8';
 import { haptic as haptic0 } from './platform.js';
-import { SFX as SFX0 } from './audio.js?v2';
+import { SFX as SFX0 } from './audio.js?v3';
 // SIM: silent fast-forward used by the fairness check (no sound, haptics or end-of-run callbacks)
 let SIM = false; const NOOP = () => {};
 const SFX = new Proxy(SFX0, { get: (o, k) => SIM ? NOOP : o[k] });
@@ -22,6 +22,7 @@ const GAP_GATE = [430, 150], GAP_CROWD = [360, 120], LEN_K = 1.3, HP_K = 2.4;
 function bodies(type) { const n = NB[type], o = []; for (let k = 0; k < n; k++) { const a = k * 2.4 + Math.random() * 0.8, r = n === 1 || k === 0 ? 0 : 15 + Math.random() * 12; o.push(Math.cos(a) * r * 1.25, Math.sin(a) * r * 0.8, Math.random() * 6); } return o; }
 const ZIMG = { zombie: ['zombie1', 'zombie2'], runner: ['runner'], brute: ['brute'] };
 function rr(c, x, y, w, h, r) { c.beginPath(); if (c.roundRect) c.roundRect(x, y, w, h, r); else c.rect(x, y, w, h); }
+const REDUCE = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 const rnd = (a, b) => a + Math.random() * (b - a);
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 function mulberry(seed) { return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
@@ -89,7 +90,7 @@ export class Game {
   constructor(canvas, hooks) {
     this.cv = canvas; this.ctx = canvas.getContext('2d', { alpha: false });
     this.hooks = hooks; buildSprites();
-    this.H = 720; this.state = 'idle'; this.t = 0; this.shake = 0;
+    this.H = 720; this.state = 'idle'; this.t = 0; this.shake = 0; this.hitStop = 0; this.flashA = 0; this.flashC = '#fff'; this.steer = 0;
     this.targetX = ROAD_C; this.px = ROAD_C;
     this.parts = []; this.pops = []; this.bullets = []; this.ghosts = []; this.cfly = []; this.dl = []; this.muz = 0; this.fps = 60; this.frames = 0; this.fpsT0 = performance.now(); this.shx = this.shy = 0;
     this.resize(); window.addEventListener('resize', () => this.resize());
@@ -120,7 +121,13 @@ export class Game {
     this.cv.addEventListener('pointermove', e => { if (!dragging) return; const x = toX(e); this.targetX = clamp(this.targetX + (x - lastX) * 1.25 / (this.s0 || 1), ROAD_L + 14, ROAD_R - 14); lastX = x; });
     const up = () => dragging = false;
     this.cv.addEventListener('pointerup', up); this.cv.addEventListener('pointercancel', up);
-    window.addEventListener('keydown', e => { if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') this.targetX = clamp(this.targetX - 40, ROAD_L + 14, ROAD_R - 14); if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') this.targetX = clamp(this.targetX + 40, ROAD_L + 14, ROAD_R - 14); });
+    window.addEventListener('keydown', e => {
+      if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+      const pauseOn = document.getElementById('pauseOv') && document.getElementById('pauseOv').classList.contains('on');
+      if (pauseOn || document.querySelector('.modal.on')) return;
+      if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') { e.preventDefault(); this.targetX = clamp(this.targetX - 40, ROAD_L + 14, ROAD_R - 14); }
+      if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') { e.preventDefault(); this.targetX = clamp(this.targetX + 40, ROAD_L + 14, ROAD_R - 14); }
+    });
   }
 
   // ---------- level generation ----------
@@ -227,8 +234,17 @@ export class Game {
   sy(at) { return this.PY - (at - this.dist); }
   squadR() { return 10 + Math.sqrt(Math.min(this.squad, 400)) * 4.2; }
   pop(x, y, txt, col = '#fff', size = 18) { if (this.pops.length > 40) this.pops.shift(); this.pops.push({ x, y, txt, col, size, t: 0 }); }
-  burst(x, y, col, n = 8, sp = 160) { for (let i = 0; i < n && this.parts.length < 360; i++) { const a = Math.random() * 6.283, s = rnd(sp * 0.3, sp); this.parts.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: rnd(0.3, 0.7), t: 0, col, r: rnd(1.5, 3.5) }); } }
-  addShake(v) { this.shake = Math.min(14, this.shake + v); }
+  burst(x, y, col, n = 8, sp = 160, grav = 0) { for (let i = 0; i < n && this.parts.length < 320; i++) { const a = Math.random() * 6.283, s = rnd(sp * 0.3, sp); this.parts.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: rnd(0.3, 0.7), t: 0, col, r: rnd(1.6, 3.8), grav }); } }
+  addShake(v) { this.shake = Math.min(18, this.shake + v); }
+  // Short freeze + shake + a tinted flash. Skipped during the fairness sim so timing stays identical.
+  punch(stop, shake, color) {
+    if (SIM) return;
+    if (!REDUCE) {
+      this.hitStop = Math.min(0.07, (this.hitStop || 0) + stop);
+      if (color) { this.flashC = color; this.flashA = Math.min(0.42, (this.flashA || 0) + 0.22); }
+    }
+    if (shake) this.addShake(REDUCE ? Math.min(shake, 3) : shake);
+  }
 
   gateNeed(g, side) { const o = g[side]; return Math.ceil(g.need * (o.op === 'x' ? 5 : o.op === '÷' ? 3 : 1)); }
   gateMaxed(g, side) { const o = g[side]; return (o.op === 'x' ? (o.grown || 0) >= 1 : (o.grown || 0) >= g.cap); }
@@ -255,7 +271,7 @@ export class Game {
     const goodG = s >= before;
     this.pop(this.px, this.PY - 40, (o.op === 'x' ? '×' : o.op) + o.v, goodG ? '#7CFC00' : '#ff4d4d', 34);
     this.burst(this.px, this.PY - 10, goodG ? '#7CFC00' : '#ff4d4d', 18, 240);
-    if (goodG) { SFX.gateGood(); haptic('medium'); } else { SFX.gateBad(); haptic('warning'); this.addShake(6); }
+    if (goodG) { SFX.gateGood(); haptic('medium'); this.punch(0.02, 2); } else { SFX.gateBad(); haptic('warning'); this.punch(0.045, 7, 'rgba(255,50,50,.4)'); }
     if (this.squad <= 0) this.lose();
   }
   zgone(it) { if (it.dead) return; it.dead = true; if (it.w) it.w.n--; }
@@ -265,37 +281,39 @@ export class Game {
       this.kills++; const c = (it.type === 'brute' ? 4 : 1) + Math.floor(this.L / 4); this.coins += c * this.coinK;
       const zn = ZIMG[it.type][it.v % ZIMG[it.type].length]; if (this.ghosts.length < 30) this.ghosts.push({ n: zn, fb: it.type, x: it.x + (it.bo ? it.bo[0] : 0), y: this.sy(it.at) + (it.bo ? it.bo[1] : 0), h: ZH[it.type], t: 0 });
       if (this.cfly.length < 24) { this.P(it.x, this.sy(it.at)); this.cfly.push({ x: this._x, y: this._y - 20 * this._s, t: rnd(-0.05, 0) }); }
-      this.burst(it.x, this.sy(it.at), this.killCol(0), it.type === 'brute' ? 22 : 9, it.type === 'brute' ? 260 : 170);
+      this.burst(it.x, this.sy(it.at), this.killCol(0), it.type === 'brute' ? 22 : 9, it.type === 'brute' ? 260 : 170, it.type === 'brute' ? 380 : 0);
       this.burst(it.x, this.sy(it.at), this.killCol(1), 5, 120);
-      if (it.type === 'brute') { this.addShake(5); this.pop(it.x, this.sy(it.at) - 20, '+' + c, '#ffd43b', 20); SFX.boom(); } else SFX.kill();
+      if (it.type === 'brute') { this.punch(0.04, 6); this.pop(it.x, this.sy(it.at) - 20, '+' + c, '#ffd43b', 20); SFX.boom(); } else SFX.kill();
     } else if (it.k === 'crate') {
       const w = WEAPONS[it.pick]; this.weapon = w; SFX.power(); haptic('medium');
-      this.pop(it.x, this.sy(it.at) - 10, w.name.toUpperCase() + '!', w.col, 28); this.burst(it.x, this.sy(it.at), '#c8913f', 16, 220);
+      this.punch(0.025, 3); this.pop(it.x, this.sy(it.at) - 10, w.name.toUpperCase() + '!', w.col, 28); this.burst(it.x, this.sy(it.at), '#c8913f', 16, 220, 200);
       this.hooks.onWeapon && this.hooks.onWeapon(w.name);
     } else if (it.k === 'barrel') {
-      const bx = it.x, by = this.sy(it.at); SFX.boom(); haptic('heavy'); this.addShake(10);
-      this.burst(bx, by, '#ff9f1a', 30, 320); this.burst(bx, by, '#ffe066', 14, 200); this.burst(bx, by, '#555', 10, 120);
+      const bx = it.x, by = this.sy(it.at); SFX.boom(); haptic('heavy'); this.punch(0.05, 11, 'rgba(255,150,40,.45)');
+      this.burst(bx, by, '#ff9f1a', 26, 320, 480); this.burst(bx, by, '#ffe066', 12, 200, 220); this.burst(bx, by, '#555', 8, 120, 360);
       this.pop(bx, by - 10, 'BOOM!', '#ff9f1a', 30);
       for (const z of this.items) if (!z.dead && z.k === 'z') { const dy = this.sy(z.at) - by, dx = z.x - bx; if (dx * dx + dy * dy < 110 * 110) { z.hp -= 40 + this.L * 12; if (z.hp <= 0) this.killItem(z); } }
     }
   }
-  lose() { if (this.over) return; this.over = true; this.state = 'end'; if (SIM) return; SFX.lose(); haptic('error'); this.addShake(12); setTimeout(() => this.hooks.onEnd({ win: false, endless: this.endless, wave: this.wave, dist: this.dist, L: this.L, coins: Math.floor(this.coins), kills: this.kills, peak: this.peakSquad, progress: Math.min(1, this.dist / this.finishAt) }), 700); }
-  win() { if (this.over) return; this.over = true; this.state = 'end'; if (SIM) return; SFX.win(); haptic('success'); const bonus = 30 + this.L * 10 + (this.info.boss ? 100 + this.L * 15 : 0) + Math.floor(this.squad / 2); this.coins += bonus; const bn = (this.cos && this.cos.banner) || {}; this.pop(ROAD_C, this.PY - 120, bn.t || 'CLEARED!', bn.c || '#ffd43b', 40); this.burst(ROAD_C, this.PY - 60, '#ffd43b', 40, 300); this.coins = Math.floor(this.coins); setTimeout(() => this.hooks.onEnd({ win: true, L: this.L, coins: this.coins, bonus, kills: this.kills, peak: this.peakSquad, squad: this.squad, progress: 1 }), 900); }
+  lose() { if (this.over) return; this.over = true; this.state = 'end'; if (SIM) return; SFX.lose(); haptic('error'); this.punch(0.06, 13, 'rgba(180,16,16,.5)'); setTimeout(() => this.hooks.onEnd({ win: false, endless: this.endless, wave: this.wave, dist: this.dist, L: this.L, coins: Math.floor(this.coins), kills: this.kills, peak: this.peakSquad, progress: Math.min(1, this.dist / this.finishAt) }), 700); }
+  win() { if (this.over) return; this.over = true; this.state = 'end'; if (SIM) return; SFX.win(); haptic('success'); this.punch(0.03, 5, 'rgba(255,214,80,.28)'); const bonus = 30 + this.L * 10 + (this.info.boss ? 100 + this.L * 15 : 0) + Math.floor(this.squad / 2); this.coins += bonus; const bn = (this.cos && this.cos.banner) || {}; this.pop(ROAD_C, this.PY - 120, bn.t || 'CLEARED!', bn.c || '#ffd43b', 40); this.burst(ROAD_C, this.PY - 60, '#ffd43b', 36, 300, 180); this.coins = Math.floor(this.coins); setTimeout(() => this.hooks.onEnd({ win: true, L: this.L, coins: this.coins, bonus, kills: this.kills, peak: this.peakSquad, squad: this.squad, progress: 1 }), 900); }
 
   // ---------- update ----------
   update(dt) {
     this.t += dt;
-    for (const p of this.parts) { p.t += dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= 0.92; p.vy *= 0.92; }
+    for (const p of this.parts) { p.t += dt; if (p.grav) p.vy += p.grav * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= 0.92; p.vy *= 0.92; }
     this.parts = this.parts.filter(p => p.t < p.life);
     for (const p of this.pops) { p.t += dt; if (!p.fixed) p.y -= 40 * dt; else { p.oy += 30 * dt; if (p.g) p.y = this.sy(p.g.at); } }
     for (const g of this.ghosts) g.t += dt; if (this.ghosts.length) this.ghosts = this.ghosts.filter(g => g.t < 0.22);
     for (const f of this.cfly) f.t += dt; if (this.cfly.length) this.cfly = this.cfly.filter(f => f.t < 0.7);
     if (this.muz > 0) this.muz -= dt;
     this.pops = this.pops.filter(p => p.t < 1);
-    this.shake *= Math.pow(0.02, dt);
+    this.shake *= Math.pow(0.08, dt);
+    if (this.flashA > 0) this.flashA = Math.max(0, this.flashA - dt * 2.2);
     if (this.state !== 'play') return;
 
     if (AUTOPLAY) this.autopilot();
+    if (this.steer) this.targetX = clamp(this.targetX + this.steer * 360 * dt, ROAD_L + 14, ROAD_R - 14);
     this.px += (this.targetX - this.px) * Math.min(1, dt * 14);
 
     // scroll; stop before boss
@@ -364,7 +382,7 @@ export class Game {
       if (!b.dead && this.boss && this.boss.active && !this.boss.dead) {
         const bo = this.boss, y = this.sy(bo.at); const k = clamp(((bo.x - x0) * ex + (y - y0) * ey) / el, 0, 1), dx = x0 + ex * k - bo.x, dy = y0 + ey * k - y;
         if (dx * dx + dy * dy < bo.r * bo.r) { bo.hp -= b.d; bo.flash = 0.06; b.dead = true; if (Math.random() < 0.15) this.burst(b.x, b.y, '#6e9b4f', 2, 90);
-          if (bo.hp <= 0) { bo.dead = true; this.addShake(14); haptic('heavy'); SFX.boom(); this.burst(bo.x, y, '#6e9b4f', 60, 380); this.ghosts.push({ n: 'boss', fb: 'boss', x: bo.x, y, h: BOSS_H, t: 0 }); this.burst(bo.x, y, '#ffde3b', 30, 260); this.kills++; this.win(); } }
+          if (bo.hp <= 0) { bo.dead = true; this.punch(0.065, 16, 'rgba(255,214,80,.5)'); haptic('heavy'); SFX.boom(); this.burst(bo.x, y, '#6e9b4f', 48, 380, 220); this.ghosts.push({ n: 'boss', fb: 'boss', x: bo.x, y, h: BOSS_H, t: 0 }); this.burst(bo.x, y, '#ffde3b', 24, 260, 160); this.kills++; this.win(); } }
       }
       if (b.y < top || b.x < 0 || b.x > W) b.dead = true;
     }
@@ -379,7 +397,7 @@ export class Game {
       if (it.k === 'z') {
         if (y > -40) { it.at -= it.sp * dt; it.x += clamp(this.px - it.x, -1, 1) * it.sp * 0.35 * dt; it.x = clamp(it.x, ROAD_L + 8, ROAD_R - 8); }
         if (Math.abs(y - this.PY) < sr * 0.7 + it.r && Math.abs(it.x - this.px) < sr + it.r) {
-          this.zgone(it); this.lastSeg = it.seg; this.squad = Math.max(0, this.squad - it.bite); SFX.bite(); haptic('rigid'); this.addShake(it.bite * 2.5);
+          this.zgone(it); this.lastSeg = it.seg; this.squad = Math.max(0, this.squad - it.bite); SFX.bite(); haptic('rigid'); this.punch(0.028, Math.min(8, it.bite * 2.2), 'rgba(255,40,40,.35)');
           this.pop(this.px + rnd(-20, 20), this.PY - 30, '-' + it.bite, '#ff4d4d', 22); this.burst(this.px, this.PY, '#c0392b', 8, 160);
           if (this.squad <= 0) { this.lose(); return; }
         } else if (y > this.H + 40) this.zgone(it);
@@ -403,7 +421,7 @@ export class Game {
       bo.x += Math.sin(this.t * 0.9) * 30 * dt;
       const y = this.sy(bo.at);
       if (y < this.PY - sr - 40) bo.at -= bo.sp * dt;
-      else { this.biteCd -= dt; if (this.biteCd <= 0) { this.biteCd = 0.35; this.lastSeg = 'boss'; const b = Math.max(1, Math.ceil(this.squad * 0.08)); this.squad -= b; SFX.bite(); haptic('heavy'); this.addShake(5); this.pop(this.px, this.PY - 40, '-' + b, '#ff4d4d', 24); if (this.squad <= 0) { this.squad = 0; this.lose(); return; } } }
+      else { this.biteCd -= dt; if (this.biteCd <= 0) { this.biteCd = 0.35; this.lastSeg = 'boss'; const b = Math.max(1, Math.ceil(this.squad * 0.08)); this.squad -= b; SFX.bite(); haptic('heavy'); this.punch(0.035, 6, 'rgba(255,40,40,.35)'); this.pop(this.px, this.PY - 40, '-' + b, '#ff4d4d', 24); if (this.squad <= 0) { this.squad = 0; this.lose(); return; } } }
     } else if (!this.boss && this.dist >= this.finishAt) this.win();
   }
 
@@ -618,10 +636,15 @@ export class Game {
       c.lineWidth = 6; c.strokeStyle = 'rgba(0,0,0,.8)'; c.strokeText(p.txt, this._x, this._y); c.fillStyle = p.col; c.fillText(p.txt, this._x, this._y);
     }
     c.globalAlpha = 1;
+    if (this.flashA > 0) {
+      this.base(); c.globalAlpha = Math.min(0.42, this.flashA); c.fillStyle = this.flashC || '#fff';
+      c.fillRect(-30, -30, W + 60, H + 60); c.globalAlpha = 1;
+    }
   }
   loop(now) {
-    const dt = Math.min(0.05, (now - this.last) / 1000); this.last = now;
-    try { this.update(dt); this.render(); } catch (e) { console.error(e); }
+    let dt = Math.min(0.05, (now - this.last) / 1000); this.last = now;
+    if (this.hitStop > 0) { const cut = Math.min(this.hitStop, dt); this.hitStop -= cut; dt -= cut; }
+    try { if (dt > 0) this.update(dt); this.render(); } catch (e) { console.error(e); }
     this.frames++; if (now - this.fpsT0 >= 1000) { this.fps = this.frames * 1000 / (now - this.fpsT0); this.frames = 0; this.fpsT0 = now;
       if (this.state === 'play' && this.fps < 40 && this.dpr > 2) { this._slow = (this._slow || 0) + 1; if (this._slow >= 3) { this.dprCap = 2; this.resize(); } } else this._slow = 0; }
     if (this.hooks.onTick && this.state === 'play') this.hooks.onTick(this);
