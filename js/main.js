@@ -1,12 +1,13 @@
 import { CFG, AUTOPLAY, DEVOK } from './config.js';
 import { IS_PORTAL, TARGET, gameplay, loadingDone, PortalAds, onAdMute, portalScore, happytime } from './portal.js?v3';
-import { tg, initPlatform, inTelegram, loadLocal, loadCloud, save, haptic, startParam, shareInvite, copyInvite, inviteLink, userId } from './platform.js';
+import { tg, initPlatform, inTelegram, loadLocal, loadCloud, save, haptic, startParam, shareInvite, shareContent, copyInvite, inviteLink, challengeLink, userId } from './platform.js?v4';
 import { Ads } from './ads.js';
 import { Payments } from './payments.js';
 import { setSound, setAdMute, setSfxVolume, setMusicVolume, unlockAudio, startMusic, SFX } from './audio.js?v3';
 onAdMute(setAdMute);
 import { Game, fmt, levelInfo, ENDLESS } from './game.js?v11';
-import { isArcadeContext, detectPlatform, loadWordBank, loadProfile, saveProfile, currentWords, ensureNickname, nicknameOf, AVATARS, scoreOf, fmtScore, recordLocal, fetchScores, submitScore, notifyParent, isoWeek, parseWords } from './arcade.js?v1';
+import { isArcadeContext, detectPlatform, loadWordBank, loadProfile, saveProfile, currentWords, ensureNickname, nicknameOf, AVATARS, scoreOf, fmtScore, recordLocal, fetchScores, submitScore, notifyParent, isoWeek, parseWords } from './arcade.js?v2';
+import { clampScore, challengeText, parseChallengeParam, isListNickname, uniqueNicknameForScore, bannerText, rankOnBoard, drawScoreCard, scoreCardFile, channelHref } from './challenge.js?v1';
 import { loadAssets } from './assets.js?v8';
 import { createMeta } from './meta.js?v13';
 import { CATALOG, CATS, applyTo } from './catalog.js?v8';
@@ -28,13 +29,15 @@ applyAudio();
 const ARCADE = isArcadeContext();
 if (ARCADE) document.body.classList.add('arcade');
 
-// Store the referrer locally. Coin rewards (both players, once the invitee finishes level 1) are paid by the Worker when leaderboards are on; until then they are queued quietly.
+// Store the referrer locally. A challenge link (ch_<score>_<id>) keeps the same coin bonus as ref_<id>.
+const launchParam = startParam();
+const challenge = parseChallengeParam(launchParam);
 {
-  const p = startParam(); const me = userId();
-  if (p && /^ref_\d{1,15}$/.test(p)) {
-    const id = p.slice(4);
-    if (id && id !== String(me || '') && !S.referrer) { S.referrer = id; persist(); }
-  }
+  const me = String(userId() || '');
+  let ref = '';
+  if (challenge && challenge.ref) ref = challenge.ref;
+  else if (launchParam && /^ref_\d{1,15}$/.test(launchParam)) ref = launchParam.slice(4);
+  if (ref && ref !== me && !S.referrer) { S.referrer = ref; persist(); }
 }
 
 const UPS = [
@@ -108,8 +111,14 @@ function presentScore(r) {
   rb.style.display = '';
   rb.textContent = score > 0 && local.isBest ? 'NEW BEST' : 'Best ' + fmtScore(local.all);
   const block = $('#resScore'); if (block) block.classList.toggle('fresh', !!(score > 0 && local.isBest));
-  if (score > 0) { notifyParent(score); submitScore({ score, runMs }).catch(() => {}); }
-  return score;
+  if (score > 0) {
+    notifyParent(score);
+    submitScore({ score, runMs }).then(res => {
+      if (res && res.rank) noteSubmitRank(score, res.rank);
+    }).catch(() => {});
+    primeRank(score);
+  }
+  return { score, best: local.all || 0 };
 }
 function adsOn() { return !ARCADE && Ads.available(); }
 if (DEVOK) window.__fps = () => game.fps;
@@ -127,7 +136,8 @@ function refresh() {
   $('#dailyDot').style.display = dailyReady() ? 'block' : 'none';
   if (typeof meta !== 'undefined') $('#passDot').style.display = meta.claimable() ? 'block' : 'none';
   const icon = $('#btnSound'); if (icon) icon.textContent = S.sound === false ? '🔇' : '🔊';
-  { const e = endlessDay(); const eb = $('#endlessBest'); if (eb) eb.textContent = e.best ? `Best: wave ${e.best} · ${fmtDist(e.bestDist)}` : 'Waves never stop. How far can you get?'; }
+  { const e = endlessDay();   const eb = $('#endlessBest'); if (eb) eb.textContent = e.best ? `Best: wave ${e.best} · ${fmtDist(e.bestDist)}` : 'Waves never stop. How far can you get?'; }
+  syncChallengeButtons();
   $('#shopCoins').textContent = fmt(S.coins);
   const list = $('#upList'); list.innerHTML = '';
   for (const u of UPS) {
@@ -154,7 +164,22 @@ function renderMore() {
   const mg = $('#moreGames'); if (!mg || IS_PORTAL) return; mg.innerHTML = '';
   for (const g of CFG.MORE_GAMES || []) { const a = document.createElement('a'); a.className = 'more'; a.href = g.url; a.innerHTML = `<img src="${g.icon}" alt=""><span><span class="k">MORE GAMES</span><br><b>${g.name}</b><small>${g.tag}</small></span>`; mg.appendChild(a); }
 }
+function renderChannel() {
+  const a = $('#channelLink'); if (!a) return;
+  const url = !IS_PORTAL && channelHref(CFG.CHANNEL_URL);
+  if (!url) { a.hidden = true; a.removeAttribute('href'); return; }
+  a.href = url;
+  a.target = '_blank';
+  a.hidden = false;
+  a.onclick = e => {
+    if (inTelegram && tg && typeof tg.openTelegramLink === 'function') {
+      e.preventDefault();
+      try { tg.openTelegramLink(url); } catch (err) {}
+    }
+  };
+}
 renderMore();
+renderChannel();
 
 function showResult(r) {
   if (r.endless) return showEndlessResult(r);
@@ -165,7 +190,7 @@ function showResult(r) {
   if (r.win && levelInfo(r.L).boss) happytime();
   $('#resSub').textContent = r.win ? `Level ${r.L} · ${r.kills} zombies · peak squad ${fmt(r.peak)}` : `Level ${r.L} · ${Math.round(r.progress * 100)}% across · ${r.kills} zombies`;
   $('#resCoins').textContent = '+' + fmt(r.coins);
-  presentScore(r);
+  const shown = presentScore(r);
   // bank coins straight away (closing the app on this screen used to lose them); a revive only banks the new coins
   const earned = Math.max(0, r.coins - (game.banked || 0)); game.banked = r.coins;
   // season XP + personal best / leaderboard (score = levels cleared x10000 + run points)
@@ -187,14 +212,7 @@ function showResult(r) {
   $('#btnNext').onclick = () => { collect(1); play(); };
   $('#btnMenu').onclick = () => { collect(1); refresh(); show('menu'); };
   const ranks = $('#btnResRanks'); if (ranks) ranks.onclick = () => openBoard();
-  const shareBtn = $('#btnShareScore');
-  if (shareBtn) {
-    shareBtn.style.display = IS_PORTAL ? 'none' : '';
-    const shareText = r.win
-      ? `I cleared level ${r.L} in Deadspan! Think you can beat my score? 🧟`
-      : `I made it ${Math.round(r.progress * 100)}% through level ${r.L} in Deadspan. Bet you can beat my score! 🧟`;
-    shareBtn.onclick = () => doShare(shareText);
-  }
+  offerChallenge(shown.score, shown.best);
   const clearedNow = r.win ? r.L : r.L - 1;
   if (S.referrer && clearedNow >= 1) { S.refPending = true; persist(); }
   syncInvites(Math.max(0, clearedNow));
@@ -217,7 +235,7 @@ function showEndlessResult(r) {
   $('#resTitle').textContent = 'RUN OVER!'; $('#resTitle').className = 'lose';
   $('#resSub').textContent = `Endless · wave ${r.wave} · ${fmtDist(r.dist)} · ${r.kills} zombies`;
   $('#resCoins').textContent = '+' + fmt(game.banked);
-  presentScore(r);
+  const shownE = presentScore(r);
   const rb = $('#resBest'); rb.style.display = '';
   rb.textContent = (isBest ? 'NEW BEST · ' : 'Best ') + `wave ${e.best} · ${fmtDist(e.bestDist)}`;
   if (endlessRoom() <= 0) rb.textContent += ' · daily endless coins reached (campaign still pays)';
@@ -232,8 +250,7 @@ function showEndlessResult(r) {
   $('#btnNext').onclick = () => play('endless');
   $('#btnMenu').onclick = () => { refresh(); show('menu'); };
   const ranksE = $('#btnResRanks'); if (ranksE) ranksE.onclick = () => openBoard();
-  const shareBtn = $('#btnShareScore');
-  if (shareBtn) { shareBtn.style.display = IS_PORTAL ? 'none' : ''; shareBtn.onclick = () => doShare(`I survived ${r.wave} waves (${fmtDist(r.dist)}) in Deadspan Endless! Think you can last longer? 🧟`); }
+  offerChallenge(shownE.score, shownE.best);
   show('result');
   if (AUTOPLAY) setTimeout(() => $('#btnNext').click(), 2500);
 }
@@ -293,6 +310,111 @@ async function doShare(text) {
   if (res.aborted) return;
   if (res.method === 'copy' && res.ok) toast('Link copied — send it to a friend!');
   else if (!res.ok) toast('Could not share just now. Try Copy link in Invite.');
+}
+function savedBest() {
+  const p = loadProfile();
+  return Math.max(clampScore(p.bestAll), clampScore(p.campaign && p.campaign.all), clampScore(p.endless && p.endless.all));
+}
+function syncChallengeButtons() {
+  const best = savedBest();
+  const show = !IS_PORTAL && best > 0;
+  for (const id of ['#btnChallenge', '#btnPauseChallenge']) {
+    const el = $(id);
+    if (el) el.hidden = !show;
+  }
+  if (show && rankMemo.score == null) primeRank(best);
+}
+let challengeOffer = null;
+let rankMemo = { score: null, rank: null, pending: null, submitScore: null, submitRank: null };
+function noteSubmitRank(score, rank) {
+  rankMemo.submitScore = score;
+  rankMemo.submitRank = rank;
+  if (rankMemo.score === score && !rankMemo.rank) rankMemo.rank = rank;
+}
+function primeRank(score) {
+  const s = clampScore(score);
+  if (rankMemo.score === s && rankMemo.pending) return rankMemo.pending;
+  rankMemo = { score: s, rank: null, pending: null, submitScore: rankMemo.submitScore, submitRank: rankMemo.submitRank };
+  rankMemo.pending = (async () => {
+    let rank = null;
+    try {
+      const data = await fetchScores('week', 50);
+      rank = rankOnBoard(data && data.entries, nicknameOf(ensureNickname()), currentWords());
+    } catch (e) {}
+    if (!rank && rankMemo.submitScore === s) rank = rankMemo.submitRank;
+    rankMemo.rank = rank || null;
+    return rankMemo.rank;
+  })();
+  return rankMemo.pending;
+}
+async function rankFor(score, waitMs) {
+  const s = clampScore(score);
+  if (rankMemo.score !== s) primeRank(s);
+  if (rankMemo.rank) return rankMemo.rank;
+  if (waitMs && rankMemo.pending) {
+    await Promise.race([rankMemo.pending.catch(() => null), new Promise(r => setTimeout(r, waitMs))]);
+  }
+  return rankMemo.score === s ? rankMemo.rank : null;
+}
+function offerChallenge(score, best) {
+  challengeOffer = { score: clampScore(score), best: Math.max(clampScore(score), clampScore(best)) };
+  const shareBtn = $('#btnShareScore');
+  if (shareBtn) shareBtn.style.display = IS_PORTAL ? 'none' : '';
+  if (challengeOffer.score > 0) primeRank(challengeOffer.score);
+  syncChallengeButtons();
+}
+async function tryPreparedChallenge(score, best, rank, link) {
+  if (!net.enabled()) return null;
+  const body = { game: 'deadspan', score, best };
+  if (Number.isInteger(rank) && rank >= 1) body.rank = rank;
+  try {
+    const r = await Promise.race([
+      net.post('/shareprep', body),
+      new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 1500)),
+    ]);
+    // Old workers return {id} for a ref_ link. Only a kind:'challenge' message carries the ch_ link.
+    if (r && r.kind === 'challenge' && r.id && r.link === link) return String(r.id);
+    return null;
+  } catch (e) { return null; }
+}
+async function doChallenge(score, best, btn) {
+  if (btn) btn.disabled = true;
+  try {
+    const s = clampScore(score);
+    const b = Math.max(s, clampScore(best));
+    const text = challengeText(s);
+    const link = challengeLink(CFG.BOT_USERNAME, s);
+    haptic('light');
+    const rank = await rankFor(s, inTelegram ? 700 : 0);
+    const preparedId = inTelegram ? await tryPreparedChallenge(s, b, rank, link) : null;
+    const file = inTelegram ? null : await scoreCardFile({ score: s, best: b, rank });
+    const res = await shareContent({ link, text, title: CFG.GAME_NAME, file, preparedId });
+    if (res.aborted) return;
+    if (res.method === 'copy' && res.ok) toast('Link copied — send it to a friend!');
+    else if (!res.ok) toast('Could not share just now. Try Copy link in Invite.');
+  } catch (e) {
+    toast('Could not share just now. Try Copy link in Invite.');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+async function paintChallengeBanner() {
+  const el = $('#challengeBanner');
+  const tx = $('#challengeBannerText');
+  if (!el || !tx) return;
+  if (!challenge) { el.hidden = true; tx.textContent = ''; return; }
+  const words = currentWords();
+  let name = null;
+  try {
+    const [week, all] = await Promise.all([fetchScores('week', 50), fetchScores('all', 50)]);
+    const fromWeek = uniqueNicknameForScore(week && week.entries, challenge.score, words);
+    const fromAll = uniqueNicknameForScore(all && all.entries, challenge.score, words);
+    if (fromWeek && fromAll && fromWeek !== fromAll) name = null;
+    else name = fromWeek || fromAll || null;
+    if (name && !isListNickname(name, words)) name = null;
+  } catch (e) { name = null; }
+  tx.textContent = bannerText(challenge.score, name, words);
+  el.hidden = false;
 }
 function renderInviteStats() {
   const box = $('#inviteStats'); if (!box) return;
@@ -427,6 +549,7 @@ function setPause(v) {
   if (v && game.state !== 'play') return;
   if (!v && game.state !== 'paused') return;
   game.pause(v); game.steer = 0; pv.classList.toggle('on', v); gameplay(!v);
+  if (v) syncChallengeButtons();
 }
 function bindPad(el, dir) {
   if (!el) return;
@@ -445,6 +568,12 @@ $('#btnEndless').onclick = () => play('endless');
 $('#btnShop').onclick = () => { refresh(); $('#shop').classList.add('on'); };
 $('#btnDaily').onclick = openDaily;
 $('#btnInvite').onclick = () => { if (ARCADE) return; openInvite(); };
+const menuChallenge = $('#btnChallenge');
+if (menuChallenge) menuChallenge.onclick = () => { const b = savedBest(); if (b > 0) doChallenge(b, b, menuChallenge); };
+const pauseChallenge = $('#btnPauseChallenge');
+if (pauseChallenge) pauseChallenge.onclick = () => { const b = savedBest(); if (b > 0) doChallenge(b, b, pauseChallenge); };
+const scoreShare = $('#btnShareScore');
+if (scoreShare) scoreShare.onclick = () => { if (challengeOffer) doChallenge(challengeOffer.score, challengeOffer.best, scoreShare); };
 $('#btnShareInvite').onclick = () => doShare(`I'm holding the bridge in Deadspan. Bet you can't beat level ${S.best || S.level}! 🧟`);
 $('#btnCopyInvite').onclick = async () => { const r = await copyInvite(CFG.BOT_USERNAME, `I'm holding the bridge in Deadspan. Bet you can't beat my score! 🧟`); toast(r.ok ? 'Link copied — send it to a friend!' : 'Could not copy the link'); };
 $('#btnSound').onclick = () => openSettings();
@@ -473,7 +602,7 @@ document.addEventListener('visibilitychange', () => { const po = document.getEle
 if (inTelegram && window.Telegram.WebApp.onEvent) window.Telegram.WebApp.onEvent('viewportChanged', () => game.resize());
 if (IS_PORTAL) {
   // no Telegram invites, no Stars shop, no cross-links or outgoing links on web portals
-  for (const sel of ['#btnInvite', '#btnShareScore', '#starList', '#moreGames', '#menu footer']) { const el = $(sel); if (el) el.style.display = 'none'; }
+  for (const sel of ['#btnInvite', '#btnShareScore', '#btnChallenge', '#btnPauseChallenge', '#starList', '#moreGames', '#menu footer']) { const el = $(sel); if (el) el.style.display = 'none'; }
   const sl = $('#starList'); if (sl && sl.previousElementSibling && sl.previousElementSibling.tagName === 'H3') sl.previousElementSibling.style.display = 'none';
   for (const b of document.querySelectorAll('button.ad')) b.textContent = b.textContent.replace(/^▶/, '🎬');
 }
@@ -484,7 +613,7 @@ syncInvites();
 refresh();
 ensureNickname();
 paintNick();
-loadWordBank().then(() => paintNick()).catch(() => {});
+loadWordBank().then(() => { paintNick(); return paintChallengeBanner(); }).catch(() => paintChallengeBanner());
 const loadT0 = performance.now();
 loadAssets(p => {
   const pct = Math.round(p * 100);
@@ -497,4 +626,7 @@ loadAssets(p => {
   game.bg = null; meta.reapply(); show('menu'); loadingDone();
   if (AUTOPLAY) setTimeout(play, 400);
 });
-if (DEVOK) window.__board = { detectPlatform, isArcadeContext, scoreOf, loadProfile, submitScore, notifyParent, fetchScores, parseWords, fmtScore };
+if (DEVOK) {
+  window.__board = { detectPlatform, isArcadeContext, scoreOf, loadProfile, submitScore, notifyParent, fetchScores, parseWords, fmtScore };
+  window.__challenge = { parseChallengeParam, challengeText, isListNickname, drawScoreCard, bannerText };
+}

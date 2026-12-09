@@ -6,7 +6,8 @@ canvas{display:block;touch-action:none}
 .screen.on{opacity:1;visibility:visible}
 #menu.on,#result.on,#loading.on{pointer-events:auto}
 #menu,#result{background:transparent}
-#menu{justify-content:center;gap:14px}
+#menu{justify-content:center;justify-content:safe center;gap:14px}
+#menu.on{overflow-y:auto;touch-action:pan-y}
 .top{position:absolute;top:calc(env(safe-area-inset-top) + 12px);left:50%;width:min(400px,calc(100vw - 24px));transform:translateX(-50%);display:flex;justify-content:space-between;align-items:center;z-index:2}
 .pill{background:rgba(0,0,0,.55);border:1px solid rgba(255,255,255,.12);border-radius:999px;padding:6px 12px;font-size:15px}
 .logo{font-weight:900;font-size:64px;letter-spacing:-2px;line-height:1;text-shadow:0 6px 0 #000,0 0 30px rgba(126,200,80,.35);transform:rotate(-3deg)}
@@ -32,7 +33,8 @@ footer a{color:#fff}
 .prog{width:100%;max-width:420px;height:8px;background:rgba(0,0,0,.5);border-radius:6px;margin-top:8px;overflow:hidden}
 #hudBar{height:100%;width:0;background:linear-gradient(90deg,#7ec850,#ffd43b)}
 #hudWeapon{margin-top:6px;font-size:12px;font-weight:800;opacity:.8;letter-spacing:1px;text-transform:uppercase}
-#result{justify-content:center}
+#result{justify-content:center;justify-content:safe center}
+#result.on{overflow-y:auto;touch-action:pan-y}
 .card{background:#1f1c2c;border:2px solid #3a3550;border-radius:22px;padding:22px;width:100%;max-width:340px;display:flex;flex-direction:column;gap:10px;align-items:stretch;text-align:center;animation:pop .35s cubic-bezier(.2,1.6,.4,1)}
 @keyframes pop{from{transform:scale(.6);opacity:0}}
 h1{margin:0;font-size:36px;font-weight:900}
@@ -227,5 +229,18 @@ input[type=range]{width:100%;accent-color:#7ec850;touch-action:pan-x;pointer-eve
 .nicktools button{flex:1}
 #boardList .pl{display:block;font-size:10px;opacity:.65;font-weight:700}
 body.arcade #btnInvite,body.arcade #invite,body.arcade button.ad{display:none !important}
+/* Challenge a friend: gold on the result card, a quiet row on the menu and pause screen. */
+button.challenge{width:100%;font-size:17px;padding:11px 14px;color:#2a1600;text-shadow:none;background:linear-gradient(#ffe58a 0%,#f5bd1f 48%,#de9f00 52%,#ebb000 100%);box-shadow:inset 0 3px 0 rgba(255,255,255,.45),inset 0 -3px 0 rgba(0,0,0,.18),0 5px 0 #6a4a00}
+#result .card{padding:16px 16px 14px;gap:8px}
+#result h1{font-size:32px}
+#result .scoreblock b{font-size:36px}
+#result .coins{font-size:26px;margin:0}
+button.challenge.mini{width:min(360px,100%);font-size:15px;padding:10px 14px;color:#ffe7a3;background:rgba(10,15,24,.35);border-color:rgba(255,211,107,.75);box-shadow:none}
+.pauseCard button.challenge.mini{width:100%}
+#btnChallenge[hidden],#btnPauseChallenge[hidden],.chbanner[hidden],#channelLink[hidden]{display:none !important}
+#channelLink{display:block;margin-top:6px;color:#ffe7a3;font-weight:800;text-decoration:none}
+.chbanner{width:min(360px,100%);text-align:center;font-weight:800;font-size:15px;line-height:1.35;color:#ffe7a3;background:linear-gradient(#3a2e14,#241c0c);border:3px solid #e0a800;border-radius:16px;padding:8px 12px;text-shadow:none}
+body.portal #btnShareScore,body.portal #btnChallenge,body.portal #btnPauseChallenge{display:none !important}
+@media (max-height:730px){.chbanner{font-size:13px;padding:6px 10px}}
 #settings.modal,#board.modal{z-index:60}
 #loading{z-index:6}

@@ -2,6 +2,7 @@
 // Nicknames are chosen from word lists only — there is no free-text field.
 // A failed request never throws into gameplay and nothing is queued for later.
 import { ARCADE_API } from './config.js';
+import { takeRank } from './challenge.js?v1';
 
 const KEY = 'deadspan_arcade_profile_v1';
 export const AVATARS = ['🪖', '🌉', '🦅', '🦊', '🐻', '🌙', '⭐', '🎯'];
@@ -211,14 +212,15 @@ export function detectPlatform(env) {
   return 'web';
 }
 
-export async function fetchScores(period) {
+export async function fetchScores(period, limit = 20) {
   const per = period === 'all' ? 'all' : 'week';
+  const cap = Math.min(50, Math.max(1, limit | 0));
   try {
-    const r = await fetchTimeout(api(`/api/scores?game=deadspan&period=${per}&limit=20`), {}, 4000);
+    const r = await fetchTimeout(api(`/api/scores?game=deadspan&period=${per}&limit=${cap}`), {}, 4000);
     if (!r || !r.ok) return null;
     const data = await readJson(r);
     if (!data || !Array.isArray(data.entries)) return null;
-    return { entries: data.entries.slice(0, 20), weekKey: data.weekKey || '' };
+    return { entries: data.entries.slice(0, cap), weekKey: data.weekKey || '' };
   } catch (e) { return null; }
 }
 
@@ -244,7 +246,9 @@ export async function submitScore({ score, runMs }) {
       body: JSON.stringify(body),
     }, 4000);
     if (!r || !r.ok) return { ok: false, reason: 'http' };
-    return { ok: true };
+    const data = await readJson(r);
+    const rank = takeRank(data);
+    return rank ? { ok: true, rank } : { ok: true };
   } catch (e) { return { ok: false, reason: 'offline' }; }
 }
 
