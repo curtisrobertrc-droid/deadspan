@@ -1,5 +1,6 @@
 // Telegram WebApp wrapper + persistence (localStorage, mirrored to Telegram CloudStorage when available).
 import { store } from './portal.js?v3';
+import { challengeParam } from './challenge.js?v1';
 const W = window.Telegram && window.Telegram.WebApp;
 export const tg = W || null;
 export const inTelegram = !!(W && W.initData);
@@ -24,7 +25,12 @@ export function userId() {
 export function startParam() {
   try {
     const p = tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param;
-    return p || new URLSearchParams(location.search).get('startapp') || null;
+    if (p) return String(p);
+    const q = new URLSearchParams(location.search);
+    const fromQuery = q.get('startapp') || q.get('tgWebAppStartParam');
+    if (fromQuery) return fromQuery;
+    const hash = new URLSearchParams((location.hash || '').replace(/^#/, ''));
+    return hash.get('tgWebAppStartParam') || null;
   } catch (e) { return null; }
 }
 
@@ -69,6 +75,21 @@ export function inviteLink(botUsername) {
   return uid ? `https://t.me/${bot}?startapp=ref_${uid}` : `https://t.me/${bot}?startapp`;
 }
 
+// t.me/DeadspanGameBot?startapp=ch_<score>_<refid>. Outside Telegram the ref id is 0.
+export function challengeLink(botUsername, score, refId) {
+  const bot = botUsername || DEFAULT_BOT;
+  const ref = refId != null ? refId : userId();
+  return `https://t.me/${bot}?startapp=${challengeParam(score, ref == null ? '0' : ref)}`;
+}
+
+function canShareMessage() {
+  if (!inTelegram || !tg || typeof tg.shareMessage !== 'function') return false;
+  try {
+    if (typeof tg.isVersionAtLeast === 'function' && !tg.isVersionAtLeast('8.0')) return false;
+  } catch (e) {}
+  return true;
+}
+
 async function copyText(s) {
   try {
     if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(s); return true; }
@@ -80,28 +101,54 @@ async function copyText(s) {
   } catch (e) { return false; }
 }
 
-// Share a challenge / invite: prepared Telegram message if we have one, else t.me/share, else navigator.share, else copy the link.
-export async function shareInvite(botUsername, text, opts = {}) {
-  const link = inviteLink(botUsername);
-  const title = opts.title || 'Deadspan';
-  if (inTelegram && tg && typeof tg.shareMessage === 'function' && opts.preparedId) {
+// Share a link. In Telegram: WebApp.shareMessage when a prepared id is supported, otherwise the t.me share sheet.
+// Outside Telegram: navigator.share (with an optional file), then copy the link. A dismissed sheet is not a fallback.
+export async function shareContent({ link, text, title, file, preparedId } = {}) {
+  const safeText = String(text || '');
+  const safeLink = String(link || '');
+  const safeTitle = title || 'Deadspan';
+  if (preparedId && canShareMessage()) {
     try {
-      const ok = await new Promise(res => {
-        try { tg.shareMessage(String(opts.preparedId), sent => res(!!sent)); } catch (e) { res(false); }
+      const sent = await new Promise(res => {
+        try { tg.shareMessage(String(preparedId), ok => res(!!ok)); }
+        catch (e) { res(null); }
       });
-      if (ok) return { ok: true, method: 'shareMessage', link };
+      if (sent === true) return { ok: true, method: 'shareMessage', link: safeLink };
+      if (sent === false) return { ok: false, method: 'shareMessage', aborted: true, link: safeLink };
     } catch (e) {}
   }
-  const shareUrl = `https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent(text)}`;
-  if (inTelegram && tg && tg.openTelegramLink) {
-    try { tg.openTelegramLink(shareUrl); return { ok: true, method: 'telegram', link }; } catch (e) {}
+  const shareUrl = `https://t.me/share/url?url=${encodeURIComponent(safeLink)}&text=${encodeURIComponent(safeText)}`;
+  if (inTelegram && tg && typeof tg.openTelegramLink === 'function') {
+    try { tg.openTelegramLink(shareUrl); return { ok: true, method: 'telegram', link: safeLink }; } catch (e) {}
   }
-  if (navigator.share) {
-    try { await navigator.share({ title, text, url: link }); return { ok: true, method: 'share', link }; }
-    catch (e) { if (e && e.name === 'AbortError') return { ok: false, method: 'share', aborted: true, link }; }
+  if (!inTelegram && typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+    const payload = { title: safeTitle, text: safeText, url: safeLink };
+    if (file) {
+      try {
+        if (typeof navigator.canShare !== 'function' || navigator.canShare({ files: [file] })) payload.files = [file];
+      } catch (e) {}
+    }
+    try {
+      await navigator.share(payload);
+      return { ok: true, method: 'share', link: safeLink };
+    } catch (e) {
+      if (e && e.name === 'AbortError') return { ok: false, method: 'share', aborted: true, link: safeLink };
+      if (payload.files) {
+        try {
+          await navigator.share({ title: safeTitle, text: safeText, url: safeLink });
+          return { ok: true, method: 'share', link: safeLink };
+        } catch (e2) {
+          if (e2 && e2.name === 'AbortError') return { ok: false, method: 'share', aborted: true, link: safeLink };
+        }
+      }
+    }
   }
-  const copied = await copyText(text ? `${text}\n${link}` : link);
-  return { ok: copied, method: 'copy', link };
+  const copied = await copyText(safeText ? `${safeText}\n${safeLink}` : safeLink);
+  return { ok: copied, method: 'copy', link: safeLink };
+}
+
+export async function shareInvite(botUsername, text, opts = {}) {
+  return shareContent({ link: inviteLink(botUsername), text, title: opts.title, preparedId: opts.preparedId });
 }
 
 export async function copyInvite(botUsername, text) {

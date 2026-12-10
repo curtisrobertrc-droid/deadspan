@@ -18,6 +18,8 @@ export const CFG = {
     { sku: 'ds_gold', title: 'Gold Squad bundle', desc: 'Solid Gold uniform + Solar flash + Rainbow tracers', stars: 100 },
   ],
   REFERRAL_BONUS: 500,         // coins each for inviter and invitee, once the friend finishes level 1 (paid by the Worker)
+  // Public channel. Empty hides the menu link. Set to https://t.me/DeadspanArcade once the channel exists.
+  CHANNEL_URL: '',
   MORE_GAMES: [
     { name: 'Deadspan: Outpost', tag: 'Merge tower defence', url: 'https://curtisrobertrc-droid.github.io/deadspan-outpost/', icon: 'https://curtisrobertrc-droid.github.io/deadspan-outpost/assets/icon.svg' },
   ],
