@@ -1,3 +1,6 @@
+# Packed itch upload (rebuild with node scripts/pack-itch.mjs)
+dist/
+
 # Local wrangler state and secrets — never commit
 backend/.wrangler/
 backend/.dev.vars

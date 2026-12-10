@@ -3,7 +3,8 @@
 import { AUTOPLAY } from './config.js';
 import { IMG, BG, pick } from './assets.js?v8';
 import { haptic as haptic0 } from './platform.js';
-import { SFX as SFX0 } from './audio.js?v3';
+import { SFX as SFX0 } from './audio.js?v4';
+import { createWorld } from './render3d.js?v2';
 // SIM: silent fast-forward used by the fairness check (no sound, haptics or end-of-run callbacks)
 let SIM = false; const NOOP = () => {};
 const SFX = new Proxy(SFX0, { get: (o, k) => SIM ? NOOP : o[k] });
@@ -24,6 +25,7 @@ const ZIMG = { zombie: ['zombie1', 'zombie2'], runner: ['runner'], brute: ['brut
 function rr(c, x, y, w, h, r) { c.beginPath(); if (c.roundRect) c.roundRect(x, y, w, h, r); else c.rect(x, y, w, h); }
 const REDUCE = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 const rnd = (a, b) => a + Math.random() * (b - a);
+let UID = 1;
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 function mulberry(seed) { return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 export const fmt = n => n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e4 ? (n / 1e3).toFixed(1) + 'k' : String(Math.floor(n));
@@ -88,8 +90,11 @@ export function levelInfo(L) { return { boss: L % 5 === 0, length: Math.round((2
 
 export class Game {
   constructor(canvas, hooks) {
-    this.cv = canvas; this.ctx = canvas.getContext('2d', { alpha: false });
-    this.hooks = hooks; buildSprites();
+    this.cv = canvas; this.hooks = hooks;
+    this.gfx = 'auto'; this.biome = 0; this.slowMo = 0; this.view = null;
+    try { this.view = createWorld(canvas); } catch (e) { console.warn('3D view unavailable', e); this.view = null; }
+    this.ctx = this.view ? null : canvas.getContext('2d', { alpha: false });
+    if (!this.view) buildSprites();
     this.H = 720; this.state = 'idle'; this.t = 0; this.shake = 0; this.hitStop = 0; this.flashA = 0; this.flashC = '#fff'; this.steer = 0;
     this.targetX = ROAD_C; this.px = ROAD_C;
     this.parts = []; this.pops = []; this.bullets = []; this.ghosts = []; this.cfly = []; this.dl = []; this.muz = 0; this.fps = 60; this.frames = 0; this.fpsT0 = performance.now(); this.shx = this.shy = 0;
@@ -102,21 +107,33 @@ export class Game {
   resize() {
     const vw = window.innerWidth, vh = (window.Telegram && Telegram.WebApp && Telegram.WebApp.viewportStableHeight) || window.innerHeight;
     this.H = clamp(Math.round(vh / vw * W), 620, 900);
-    this.dpr = Math.min(window.devicePixelRatio || 1, this.dprCap || 3); // was capped at 2: blurry canvas text on 3x phones
+    this.PY = this.H - 150;
+    const sc = Math.max(W / BGW, this.H / BGH); this.bgW = BGW * sc; this.bgH = BGH * sc; this.bgX = (W - this.bgW) / 2; this.bgY = this.H - this.bgH;
+    this.hY = this.bgY + VPY * this.bgH;
+    this.s0 = (this.PY - this.hY) * K / HALF;
+    if (this.view) {
+      this.cv.style.width = '100%'; this.cv.style.height = '100%';
+      document.body.classList.add('view3d');
+      this.view.resize();
+      return;
+    }
+    document.body.classList.remove('view3d');
+    this.dpr = Math.min(window.devicePixelRatio || 1, this.dprCap || 3);
     const scale = Math.min(vw / W, vh / this.H);
     this.cssScale = scale;
     this.cv.style.width = W * scale + 'px'; this.cv.style.height = this.H * scale + 'px';
     this.cv.width = Math.round(W * scale * this.dpr); this.cv.height = Math.round(this.H * scale * this.dpr);
-    this.PY = this.H - 150;
     this.bs = this.cv.width / W;
-    const sc = Math.max(W / BGW, this.H / BGH); this.bgW = BGW * sc; this.bgH = BGH * sc; this.bgX = (W - this.bgW) / 2; this.bgY = this.H - this.bgH;
-    this.hY = this.bgY + VPY * this.bgH;
-    this.s0 = (this.PY - this.hY) * K / HALF;
     this.bg = null;
   }
   bindInput() {
     let dragging = false, lastX = 0;
-    const toX = e => { const r = this.cv.getBoundingClientRect(); return (e.clientX - r.left) / r.width * W; };
+    const toX = e => {
+      const r = this.cv.getBoundingClientRect();
+      if (!this.view) return (e.clientX - r.left) / Math.max(1, r.width) * W;
+      const playW = Math.min(r.width, r.height * (W / (this.H || 720)));
+      return W / 2 + (e.clientX - (r.left + r.width / 2)) / Math.max(1, playW) * W;
+    };
     this.cv.addEventListener('pointerdown', e => { dragging = true; lastX = toX(e); this.cv.setPointerCapture && this.cv.setPointerCapture(e.pointerId); });
     this.cv.addEventListener('pointermove', e => { if (!dragging) return; const x = toX(e); this.targetX = clamp(this.targetX + (x - lastX) * 1.25 / (this.s0 || 1), ROAD_L + 14, ROAD_R - 14); lastX = x; });
     const up = () => dragging = false;
@@ -137,6 +154,7 @@ export class Game {
     this.weapon = WEAPONS.RIFLE; this.fireCd = 0; this.items = []; this.bullets.length = 0; this.parts.length = 0; this.pops.length = 0; this.ghosts.length = 0; this.cfly.length = 0;
     this.boss = null; this.over = false; this.px = this.targetX = ROAD_C; this.endTimer = 0; this.biteCd = 0;
     this.endless = false; this.coinK = 1; this.waveQ = []; this.wave = 0; this.dash = false; this.dashK = 1;
+    this.slowMo = 0; this.biome = ((L - 1) / 4 | 0) % 4;
     const R = mulberry(L * 7919 + 13);
     let at = 320, seg = 0;
     while (at < info.length - 250) {
@@ -165,10 +183,17 @@ export class Game {
       if (L >= 3 && prog > 0.3 && R() < 0.05 + Math.min(L, 30) * 0.004) type = 'brute'; else if (L >= 2 && R() < 0.18) type = 'runner';
       const hp = (type === 'brute' ? hpBase * 9 : type === 'runner' ? hpBase * 0.7 : hpBase) * (scale[seg] || 1);
       if (i < keep) { w.n++; this.items.push({ k: 'z', type, at: at + row * 34 + R() * 14, x: ROAD_L + 26 + col * 50 + R() * 16 - 8, hp, max: hp,
-        r: type === 'brute' ? 21 : 15, sp: type === 'runner' ? 70 : type === 'brute' ? 22 : 38, bite: (type === 'brute' ? 4 : 1) * (1 + Math.floor(L / 6)), flash: 0, wob: R() * 6, v: i & 1, bo: bodies(type), shown: NB[type], seg, w }); }
+        r: type === 'brute' ? 21 : 15, sp: type === 'runner' ? 70 : type === 'brute' ? 22 : 38, bite: (type === 'brute' ? 4 : 1) * (1 + Math.floor(L / 6)), flash: 0, wob: R() * 6, v: i & 1, bo: bodies(type), shown: NB[type], seg, w, uid: UID++ }); }
     }
     if (w.n) this.waveQ.push(w);
     if (R() < 0.45) { const t = R() < 0.6 ? 'crate' : 'barrel'; this.items.push({ k: t, at: at - 90, x: ROAD_L + 40 + R() * (ROAD_R - ROAD_L - 80), hp: t === 'crate' ? 6 + L * 3.5 : 3 + L, max: t === 'crate' ? 6 + L * 3.5 : 3 + L, r: 16, flash: 0, pick: PICKUPS[Math.floor(R() * PICKUPS.length)] }); }
+    if (seg >= 3 && R() < 0.62) {
+      const kind = R() < 0.55 ? 'wreck' : 'spikes';
+      const lane = R() < 0.5 ? -1 : 1;
+      const x = clamp(ROAD_C + lane * (58 + R() * 60), ROAD_L + 28, ROAD_R - 28);
+      const hp = (kind === 'wreck' ? 7 : 4) + L * 1.4;
+      this.items.push({ k: kind, at: at - 130, x, hp, max: hp, r: kind === 'wreck' ? 20 : 14, flash: 0, dmg: kind === 'wreck' ? 2 : 1 });
+    }
     return rows * 34;
   }
   // ---------- endless mode ----------
@@ -192,11 +217,12 @@ export class Game {
     this.L = Math.max(1, Math.floor(this.endlessLevel(this.wave)));
   }
   makeGates(at, L, R, friendly) {
-    const good = () => { const r = R(); if (r < 0.45) return { op: '+', v: Math.round(3 + R() * (4 + L * 1.5)) }; if (r < 0.75) return { op: 'x', v: R() < 0.8 ? 2 : 3 }; return { op: '+', v: Math.round(6 + L * 2) }; };
+    const good = () => { const r = R(); if (r < 0.4) return { op: '+', v: Math.round(3 + R() * (4 + L * 1.5)) }; if (r < 0.68) return { op: 'x', v: R() < 0.8 ? 2 : 3 }; if (r < 0.84) return { op: '↑', v: Math.round(2 + R() * (2 + L * 0.45)) }; return { op: '+', v: Math.round(6 + L * 2) }; };
     const bad = () => { const r = R(); if (r < 0.6) return { op: '-', v: Math.round(2 + R() * (3 + L)) }; return { op: '÷', v: 2 }; };
     let a = good(), b = !friendly && R() < 0.55 ? bad() : good();
     if (R() < 0.5) [a, b] = [b, a];
-    return { k: 'g', at, L: a, R: b, done: false, hitL: 0, hitR: 0, need: Math.round(3 + Math.min(L, 20) * 0.35), cap: 12 + L * 2, flashL: 0, flashR: 0, bumpL: 0, bumpR: 0 };
+    const style = ['arch', 'pylon', 'holo'][Math.floor(R() * 3)];
+    return { k: 'g', at, L: a, R: b, done: false, hitL: 0, hitR: 0, need: Math.round(3 + Math.min(L, 20) * 0.35), cap: 12 + L * 2, flashL: 0, flashR: 0, bumpL: 0, bumpR: 0, style };
   }
 
   start(L, startSquad, up) { this.setupLevel(L, startSquad, up, this.fairScale(L, startSquad, up)); this.state = 'play'; }
@@ -258,6 +284,7 @@ export class Game {
     if (o.op === '+') o.v++;
     else if (o.op === '-') { o.v--; lab = ''; if (o.v <= 0) { o.op = '+'; o.v = 1; lab = 'FLIP!'; } }
     else if (o.op === 'x') { o.v++; lab = '×' + o.v + '!'; }
+    else if (o.op === '↑') { o.v++; lab = '↑' + o.v; }
     else { o.op = '-'; o.v = 2; o.grown = 0; lab = 'BROKEN!'; }
     g['bump' + side] = 0.3; SFX.coin(); haptic('light');
     if (!lab) return; const px = (side === 'L' ? ROAD_L : ROAD_C) + HALF / 2, pp = g['pp' + side];
@@ -266,12 +293,13 @@ export class Game {
   }
   applyGate(g, side) {
     const o = g[side]; const before = this.squad; let s = this.squad;
-    if (o.op === '+') s += o.v; else if (o.op === '-') s -= o.v; else if (o.op === 'x') s *= o.v; else s = Math.floor(s / o.v);
+    if (o.op === '+') s += o.v; else if (o.op === '-') s -= o.v; else if (o.op === 'x') s *= o.v; else if (o.op === '↑') s += o.v + Math.ceil(s * 0.15); else s = Math.floor(s / o.v);
     s = Math.max(1, Math.min(s, this.endless ? ENDLESS.SQUAD_CAP : 9999)); /* endless: capped so firepower can't snowball past the scaling horde */ this.squad = s; /* a red gate hurts but never wipes you out on its own */ this.peakSquad = Math.max(this.peakSquad, s);
     const goodG = s >= before;
     this.pop(this.px, this.PY - 40, (o.op === 'x' ? '×' : o.op) + o.v, goodG ? '#7CFC00' : '#ff4d4d', 34);
     this.burst(this.px, this.PY - 10, goodG ? '#7CFC00' : '#ff4d4d', 18, 240);
     if (goodG) { SFX.gateGood(); haptic('medium'); this.punch(0.02, 2); } else { SFX.gateBad(); haptic('warning'); this.punch(0.045, 7, 'rgba(255,50,50,.4)'); }
+    if (!SIM && goodG && (o.op === 'x' || o.op === '↑' || s >= before + Math.max(8, before * 0.75))) this.slowMo = Math.max(this.slowMo || 0, o.op === 'x' && o.v >= 3 ? 0.72 : 0.46);
     if (this.squad <= 0) this.lose();
   }
   zgone(it) { if (it.dead) return; it.dead = true; if (it.w) it.w.n--; }
@@ -293,10 +321,16 @@ export class Game {
       this.burst(bx, by, '#ff9f1a', 26, 320, 480); this.burst(bx, by, '#ffe066', 12, 200, 220); this.burst(bx, by, '#555', 8, 120, 360);
       this.pop(bx, by - 10, 'BOOM!', '#ff9f1a', 30);
       for (const z of this.items) if (!z.dead && z.k === 'z') { const dy = this.sy(z.at) - by, dx = z.x - bx; if (dx * dx + dy * dy < 110 * 110) { z.hp -= 40 + this.L * 12; if (z.hp <= 0) this.killItem(z); } }
+    } else if (it.k === 'wreck' || it.k === 'spikes') {
+      const bx = it.x, by = this.sy(it.at);
+      if (it.k === 'wreck') SFX.boom(); else SFX.hit();
+      this.punch(it.k === 'wreck' ? 0.04 : 0.02, it.k === 'wreck' ? 8 : 4, 'rgba(255,150,40,.35)');
+      this.burst(bx, by, it.k === 'wreck' ? '#ff9f1a' : '#e8e8e8', it.k === 'wreck' ? 16 : 8, 220, 180);
+      this.pop(bx, by - 10, it.k === 'wreck' ? 'CRASH!' : 'SNAP!', '#ffb347', 22);
     }
   }
   lose() { if (this.over) return; this.over = true; this.state = 'end'; if (SIM) return; SFX.lose(); haptic('error'); this.punch(0.06, 13, 'rgba(180,16,16,.5)'); setTimeout(() => this.hooks.onEnd({ win: false, endless: this.endless, wave: this.wave, dist: this.dist, L: this.L, coins: Math.floor(this.coins), kills: this.kills, peak: this.peakSquad, progress: Math.min(1, this.dist / this.finishAt) }), 700); }
-  win() { if (this.over) return; this.over = true; this.state = 'end'; if (SIM) return; SFX.win(); haptic('success'); this.punch(0.03, 5, 'rgba(255,214,80,.28)'); const bonus = 30 + this.L * 10 + (this.info.boss ? 100 + this.L * 15 : 0) + Math.floor(this.squad / 2); this.coins += bonus; const bn = (this.cos && this.cos.banner) || {}; this.pop(ROAD_C, this.PY - 120, bn.t || 'CLEARED!', bn.c || '#ffd43b', 40); this.burst(ROAD_C, this.PY - 60, '#ffd43b', 36, 300, 180); this.coins = Math.floor(this.coins); setTimeout(() => this.hooks.onEnd({ win: true, L: this.L, coins: this.coins, bonus, kills: this.kills, peak: this.peakSquad, squad: this.squad, progress: 1 }), 900); }
+  win() { if (this.over) return; this.over = true; this.state = 'end'; if (SIM) return; if (this.info && this.info.boss) this.slowMo = Math.max(this.slowMo || 0, 0.8); SFX.win(); haptic('success'); this.punch(0.03, 5, 'rgba(255,214,80,.28)'); const bonus = 30 + this.L * 10 + (this.info.boss ? 100 + this.L * 15 : 0) + Math.floor(this.squad / 2); this.coins += bonus; const bn = (this.cos && this.cos.banner) || {}; this.pop(ROAD_C, this.PY - 120, bn.t || 'CLEARED!', bn.c || '#ffd43b', 40); this.burst(ROAD_C, this.PY - 60, '#ffd43b', 36, 300, 180); this.coins = Math.floor(this.coins); setTimeout(() => this.hooks.onEnd({ win: true, L: this.L, coins: this.coins, bonus, kills: this.kills, peak: this.peakSquad, squad: this.squad, progress: 1 }), 900); }
 
   // ---------- update ----------
   update(dt) {
@@ -311,6 +345,7 @@ export class Game {
     this.shake *= Math.pow(0.08, dt);
     if (this.flashA > 0) this.flashA = Math.max(0, this.flashA - dt * 2.2);
     if (this.state !== 'play') return;
+    if (this.endless) this.biome = (this.wave / 8 | 0) % 4;
 
     if (AUTOPLAY) this.autopilot();
     if (this.steer) this.targetX = clamp(this.targetX + this.steer * 360 * dt, ROAD_L + 14, ROAD_R - 14);
@@ -326,7 +361,7 @@ export class Game {
     // QoL: final wave down on a normal level -> sprint to the line (no gates, pickups or damage left)
     else if (!this.boss && !this.dash && !this.waveQ.length && !this.items.some(i => !i.dead && i.k === 'g' && !i.done)) {
       this.dash = true;
-      for (const i of this.items) if (!i.dead && (i.k === 'crate' || i.k === 'barrel')) { i.dead = true; this.burst(i.x, this.sy(i.at), '#c8913f', 8, 140); }
+      for (const i of this.items) if (!i.dead && (i.k === 'crate' || i.k === 'barrel' || i.k === 'wreck' || i.k === 'spikes')) { i.dead = true; this.burst(i.x, this.sy(i.at), '#c8913f', 8, 140); }
       this.pop(ROAD_C, this.PY - 130, 'RUN FOR THE LINE!', '#7CFC00', 26); SFX.power(); haptic('light');
     }
     if (this.dash) { this.dashK = Math.min(ENDLESS.DASH, this.dashK + dt * 2.6); speed *= this.dashK; this.targetX += (ROAD_C - this.targetX) * Math.min(1, dt * 1.5); }
@@ -375,6 +410,7 @@ export class Game {
         const k = clamp(((it.x - x0) * ex + (y - y0) * ey) / el, 0, 1), dx = x0 + ex * k - it.x, dy = y0 + ey * k - y;
         if (dx * dx + dy * dy < (it.r + 4) * (it.r + 4)) {
           it.hp -= b.d; it.flash = 0.08; b.hit = it; SFX.hit();
+          if (!SIM && this.parts.length < 280 && Math.random() < 0.4) this.burst(b.x, b.y, '#fff1c4', 2, 90);
           if (it.hp <= 0) this.killItem(it);
           if (--b.p <= 0) { b.dead = true; break; }
         }
@@ -407,8 +443,11 @@ export class Game {
         if (y > this.H + 60) it.dead = true;
       } else {
         if (Math.abs(y - this.PY) < sr * 0.6 + it.r && Math.abs(it.x - this.px) < sr * 0.8 + it.r) { // ran into it
-          if (it.k === 'barrel' && !this.dash) { this.killItem(it); this.squad = Math.max(0, this.squad - 3); this.pop(this.px, this.PY - 30, '-3', '#ff4d4d', 22); if (this.squad <= 0) { this.lose(); return; } }
-          else { it.dead = true; this.burst(it.x, y, '#c8913f', 10, 160); }
+          if ((it.k === 'barrel' || it.k === 'wreck' || it.k === 'spikes') && !this.dash) {
+            const dmg = it.dmg || (it.k === 'barrel' ? 3 : 1);
+            this.killItem(it); this.squad = Math.max(0, this.squad - dmg); this.pop(this.px, this.PY - 30, '-' + dmg, '#ff4d4d', 22);
+            if (this.squad <= 0) { this.lose(); return; }
+          } else { it.dead = true; this.burst(it.x, y, '#c8913f', 10, 160); }
         } else if (y > this.H + 40) it.dead = true;
       }
     }
@@ -426,11 +465,19 @@ export class Game {
   }
 
   autopilot() {
-    // simple bot for screenshots / X clips: pick the better upcoming gate, otherwise hug the biggest threat.
+    // simple bot for screenshots / X clips: dodge wrecks, pick the better upcoming gate, otherwise hug the biggest threat.
+    let threat = null, threatY = -1e9;
+    for (const it of this.items) {
+      if (it.dead || (it.k !== 'barrel' && it.k !== 'wreck' && it.k !== 'spikes')) continue;
+      const y = this.sy(it.at);
+      if (y > this.PY || y < this.PY - 200) continue;
+      if (Math.abs(this.px - it.x) < it.r + this.squadR() + 10 && y > threatY) { threat = it; threatY = y; }
+    }
+    if (threat) { this.targetX = clamp(threat.x >= ROAD_C ? ROAD_L + 34 : ROAD_R - 34, ROAD_L + 18, ROAD_R - 18); return; }
     let best = null;
     for (const it of this.items) { if (it.dead || it.k !== 'g' || it.done) continue; const y = this.sy(it.at); if (y < this.PY && y > -200) { best = it; break; } }
     if (best) {
-      const val = o => o.op === '+' ? this.squad + o.v : o.op === '-' ? this.squad - o.v : o.op === 'x' ? this.squad * o.v : this.squad / o.v;
+      const val = o => o.op === '+' ? this.squad + o.v : o.op === '↑' ? this.squad + o.v + Math.ceil(this.squad * 0.15) : o.op === '-' ? this.squad - o.v : o.op === 'x' ? this.squad * o.v : this.squad / o.v;
       this.targetX = val(best.L) >= val(best.R) ? ROAD_C - 70 : ROAD_C + 70;
     } else {
       let zx = 0, n = 0; for (const it of this.items) if (!it.dead && it.k === 'z') { const y = this.sy(it.at); if (y > 0 && y < this.PY) { zx += it.x; n++; } }
@@ -513,6 +560,14 @@ export class Game {
   }
   farFade(wy) { const z = this.PY - wy, zmax = this.PY + 50; return z < zmax - 90 ? 1 : Math.max(0, (zmax - z) / 90); }
   render() {
+    if (this.view) {
+      try { this.view.draw(this); }
+      catch (e) { this._viewErr = (this._viewErr || 0) + 1; if (this._viewErr <= 3) console.error(e); }
+      return;
+    }
+    this.render2d();
+  }
+  render2d() {
     const c = this.ctx, H = this.H;
     this.shx = (Math.random() - 0.5) * this.shake; this.shy = (Math.random() - 0.5) * this.shake;
     this.base(); c.imageSmoothingEnabled = true;
@@ -553,8 +608,8 @@ export class Game {
         const sc = 1 + Math.sin(t * 4) * 0.03, h = BOSS_H * s * sc;
         this.spr('boss', SPR.boss, X, Y, h, Math.sin(t * 2) * 0.05, Math.sin(t * 4) * 0.03, it.flash, 1);
       } else {
-        const isC = it.k === 'crate', h = (isC ? 48 : 44) * s;
-        this.spr(isC ? 'crate' : 'barrel', isC ? SPR.crate : SPR.barrel, X, Y, h, 0, 0, it.flash, fade);
+        const isC = it.k === 'crate', isW = it.k === 'wreck', h = (isC || isW ? 48 : 44) * s;
+        this.spr(isC || isW ? 'crate' : 'barrel', isC || isW ? SPR.crate : SPR.barrel, X, Y, h, 0, 0, it.flash, fade);
         this.base();
         if (isC) { const w = WEAPONS[it.pick]; c.font = `900 ${Math.max(8, 13 * s) | 0}px system-ui`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineWidth = 3; c.strokeStyle = '#000a'; c.strokeText(w.name.toUpperCase(), X, Y - h - 9 * s); c.fillStyle = w.col; c.fillText(w.name.toUpperCase(), X, Y - h - 9 * s);
           const bw = 32 * s; c.fillStyle = '#222'; c.fillRect(X - bw / 2, Y + 3 * s, bw, 4 * s); c.fillStyle = '#ffd43b'; c.fillRect(X - bw / 2, Y + 3 * s, bw * Math.max(0, it.hp) / it.max, 4 * s); }
@@ -644,9 +699,10 @@ export class Game {
   loop(now) {
     let dt = Math.min(0.05, (now - this.last) / 1000); this.last = now;
     if (this.hitStop > 0) { const cut = Math.min(this.hitStop, dt); this.hitStop -= cut; dt -= cut; }
+    if (this.slowMo > 0 && dt > 0) { const use = Math.min(this.slowMo, dt); this.slowMo -= use; dt = use * 0.36 + (dt - use); }
     try { if (dt > 0) this.update(dt); this.render(); } catch (e) { console.error(e); }
     this.frames++; if (now - this.fpsT0 >= 1000) { this.fps = this.frames * 1000 / (now - this.fpsT0); this.frames = 0; this.fpsT0 = now;
-      if (this.state === 'play' && this.fps < 40 && this.dpr > 2) { this._slow = (this._slow || 0) + 1; if (this._slow >= 3) { this.dprCap = 2; this.resize(); } } else this._slow = 0; }
+      if (!this.view && this.state === 'play' && this.fps < 40 && this.dpr > 2) { this._slow = (this._slow || 0) + 1; if (this._slow >= 3) { this.dprCap = 2; this.resize(); } } else this._slow = 0; }
     if (this.hooks.onTick && this.state === 'play') this.hooks.onTick(this);
     requestAnimationFrame(this.loop);
   }

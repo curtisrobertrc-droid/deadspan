@@ -1,0 +1,265 @@
+{
+  "chars": [
+    {
+      "name": "soldier",
+      "height": 3.283603133633733,
+      "yaw": 0,
+      "bones": 32,
+      "vertCount": 5308,
+      "indexCount": 8982,
+      "lodCount": 6366,
+      "clips": [
+        {
+          "name": "walk",
+          "frames": 18,
+          "duration": 1.2916666269302368
+        },
+        {
+          "name": "shoot",
+          "frames": 12,
+          "duration": 0.5833333134651184
+        },
+        {
+          "name": "hit",
+          "frames": 8,
+          "duration": 0.6666666865348816
+        },
+        {
+          "name": "death",
+          "frames": 16,
+          "duration": 2.5416667461395264
+        }
+      ],
+      "matNames": [
+        "Skin",
+        "Main",
+        "Black",
+        "DarkGreen",
+        "Face",
+        "Helmet"
+      ],
+      "colors": [
+        [
+          0.94,
+          0.76,
+          0.6
+        ],
+        [
+          0.18,
+          0.43,
+          0.88
+        ],
+        [
+          0.1,
+          0.1,
+          0.11
+        ],
+        [
+          0.16,
+          0.36,
+          0.22
+        ],
+        [
+          0.22,
+          0.16,
+          0.14
+        ],
+        [
+          0.12,
+          0.3,
+          0.62
+        ]
+      ],
+      "tintable": [
+        0,
+        1,
+        0,
+        1,
+        0,
+        1
+      ],
+      "oPos": 0,
+      "oNor": 63696,
+      "oJoi": 127392,
+      "oWei": 148624,
+      "oMat": 233552,
+      "oIdx": 238860,
+      "oLod": 256824,
+      "oBone": 269556
+    },
+    {
+      "name": "zombie",
+      "height": 3.1062437910586596,
+      "yaw": 0,
+      "bones": 32,
+      "vertCount": 7418,
+      "indexCount": 12138,
+      "lodCount": 6744,
+      "clips": [
+        {
+          "name": "walk",
+          "frames": 18,
+          "duration": 1.2916666269302368
+        },
+        {
+          "name": "shoot",
+          "frames": 12,
+          "duration": 0.7916666865348816
+        },
+        {
+          "name": "hit",
+          "frames": 8,
+          "duration": 0.6666666865348816
+        },
+        {
+          "name": "death",
+          "frames": 16,
+          "duration": 2.5416667461395264
+        }
+      ],
+      "matNames": [
+        "Skin",
+        "Clothes",
+        "Guts",
+        "Pants",
+        "DarkClothes",
+        "Bones",
+        "Brain",
+        "Face"
+      ],
+      "colors": [
+        [
+          0.55,
+          0.71,
+          0.38
+        ],
+        [
+          0.42,
+          0.28,
+          0.4
+        ],
+        [
+          0.72,
+          0.22,
+          0.2
+        ],
+        [
+          0.24,
+          0.2,
+          0.16
+        ],
+        [
+          0.28,
+          0.18,
+          0.3
+        ],
+        [
+          0.86,
+          0.8,
+          0.66
+        ],
+        [
+          0.82,
+          0.45,
+          0.58
+        ],
+        [
+          0.08,
+          0.08,
+          0.08
+        ]
+      ],
+      "tintable": [
+        0,
+        1,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0
+      ],
+      "oPos": 380148,
+      "oNor": 469164,
+      "oJoi": 558180,
+      "oWei": 587852,
+      "oMat": 706540,
+      "oIdx": 713960,
+      "oLod": 738236,
+      "oBone": 751724
+    },
+    {
+      "name": "goblin",
+      "height": 3.146664561703801,
+      "yaw": 0,
+      "bones": 32,
+      "vertCount": 4287,
+      "indexCount": 7386,
+      "lodCount": 5286,
+      "clips": [
+        {
+          "name": "walk",
+          "frames": 18,
+          "duration": 1.2916666269302368
+        },
+        {
+          "name": "shoot",
+          "frames": 12,
+          "duration": 0.7916666865348816
+        },
+        {
+          "name": "hit",
+          "frames": 8,
+          "duration": 0.6666666865348816
+        },
+        {
+          "name": "death",
+          "frames": 16,
+          "duration": 2.5416667461395264
+        }
+      ],
+      "matNames": [
+        "Skin",
+        "Pants",
+        "Teeth",
+        "Face"
+      ],
+      "colors": [
+        [
+          0.42,
+          0.62,
+          0.22
+        ],
+        [
+          0.36,
+          0.26,
+          0.16
+        ],
+        [
+          0.93,
+          0.9,
+          0.82
+        ],
+        [
+          0.08,
+          0.08,
+          0.08
+        ]
+      ],
+      "tintable": [
+        0,
+        1,
+        0,
+        0
+      ],
+      "oPos": 862316,
+      "oNor": 913760,
+      "oJoi": 965204,
+      "oWei": 982352,
+      "oMat": 1050944,
+      "oIdx": 1055232,
+      "oLod": 1070004,
+      "oBone": 1080576
+    }
+  ]
+}

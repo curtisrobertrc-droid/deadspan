@@ -3,14 +3,14 @@ import { IS_PORTAL, TARGET, gameplay, loadingDone, PortalAds, onAdMute, portalSc
 import { tg, initPlatform, inTelegram, loadLocal, loadCloud, save, haptic, startParam, shareInvite, shareContent, copyInvite, inviteLink, challengeLink, userId } from './platform.js?v4';
 import { Ads } from './ads.js';
 import { Payments } from './payments.js';
-import { setSound, setAdMute, setSfxVolume, setMusicVolume, unlockAudio, startMusic, SFX } from './audio.js?v3';
+import { setSound, setAdMute, setSfxVolume, setMusicVolume, unlockAudio, startMusic, SFX } from './audio.js?v4';
 onAdMute(setAdMute);
-import { Game, fmt, levelInfo, ENDLESS } from './game.js?v11';
+import { Game, fmt, levelInfo, ENDLESS } from './game.js?v13';
 import { isArcadeContext, detectPlatform, loadWordBank, loadProfile, saveProfile, currentWords, ensureNickname, nicknameOf, AVATARS, scoreOf, fmtScore, recordLocal, fetchScores, submitScore, notifyParent, isoWeek, parseWords } from './arcade.js?v2';
 import { clampScore, challengeText, parseChallengeParam, isListNickname, uniqueNicknameForScore, bannerText, rankOnBoard, drawScoreCard, scoreCardFile, channelHref } from './challenge.js?v1';
 import { loadAssets } from './assets.js?v8';
 import { createMeta } from './meta.js?v13';
-import { CATALOG, CATS, applyTo } from './catalog.js?v8';
+import { CATALOG, CATS, applyTo } from './catalog.js?v9';
 
 initPlatform();
 const $ = s => document.querySelector(s);
@@ -57,6 +57,12 @@ let mode = 'campaign';
 
 const game = new Game($('#cv'), {
   onTick: g => {
+    const bb = $('#bossBar');
+    if (bb) {
+      const on = g.boss && g.boss.active && !g.boss.dead;
+      bb.hidden = !on;
+      if (on) { const fill = $('#bossBarFill'); if (fill) fill.style.width = (100 * Math.max(0, g.boss.hp / g.boss.max)).toFixed(1) + '%'; }
+    }
     if (g.endless) {
       $('#hudLevel').textContent = `∞ WAVE ${g.wave + 1} · ${fmtDist(g.dist)}`;
       $('#hudCoins').textContent = fmt(S.coins + Math.min(Math.floor(g.coins), g.endlessRoom0 || 0) - (g.banked || 0));
@@ -71,6 +77,17 @@ const game = new Game($('#cv'), {
   onEnd: res => showResult(res),
 });
 if (DEVOK) window.__game = game; // for automated screenshot tests
+{
+  const g = new URLSearchParams(location.search).get('gfx');
+  if (g === 'low' || g === 'medium' || g === 'high' || g === 'auto') S.gfx = g;
+  game.gfx = S.gfx || 'auto';
+}
+function paintGfx() {
+  const mode = S.gfx || 'auto';
+  for (const b of document.querySelectorAll('#gfxRow button')) b.classList.toggle('on', b.dataset.gfx === mode);
+}
+paintGfx();
+for (const b of document.querySelectorAll('#gfxRow button')) b.onclick = () => { S.gfx = b.dataset.gfx; game.gfx = S.gfx; persist(); paintGfx(); };
 
 // cosmetics, daily shop, season pass, leaderboards (cosmetic only; see js/meta.js)
 const net = {

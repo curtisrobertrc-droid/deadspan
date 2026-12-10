@@ -7,8 +7,18 @@ Drag to steer your squad, which fires automatically. Pick the better gate (+N, Ã
 
 Part of **Deadspan Arcade**, a separate brand for a small family of simple, addictive Telegram games.
 
+## v0.3.0
+- Full 3D chase camera (three.js): you run down the bridge from behind the squad. Low-poly people, gates, wrecks and a suspension bridge are built in code.
+- Quality tiers, auto low / medium / high, so a mid-range phone can stay near 60 fps. Bloom, colour grade and vignette on medium and high.
+- Living span: animated water, sky, fog, a window-lit skyline, fires and drifting ash or rain. Four biomes as the levels climb.
+- Crowd: run cycles, the squad tightens when you turn, glowing gates, wrecks and spike strips, hit and death motion, muzzle flash and impact sparks.
+- Feel: screen shake, impact frames, slow motion on a big gate and on the boss, a camera intro, and horde callouts.
+- Music follows the fight (drone, pulse, drums, arp) and the bridge has wind, water and fire underneath. Still all synthesised.
+
+The GitHub Pages build is this folder. `node scripts/pack-itch.mjs` writes `dist/deadspan-itch.zip` for itch.io.
+
 ## Features (v0.1.0)
-- Plain HTML5 canvas, with no framework and no build step. All sprites are drawn in code and all sound is synthesised (Web Audio), so there are no third-party assets.
+- The simulation is still plain JavaScript with no gameplay framework. Art in the 3D view is procedural. Sound is synthesised (Web Audio). three.js, Russo One and Outfit are the only vendored third-party pieces, all MIT or SIL OFL, with no trackers.
 - Juicy feedback: screen shake, number pops, particles, hit flashes, Telegram haptics, and quick retry.
 - Progression: level saved to localStorage and mirrored to **Telegram CloudStorage** inside Telegram.
 - Soft currency (coins) and an upgrade shop (fire rate, damage, starting squad).
