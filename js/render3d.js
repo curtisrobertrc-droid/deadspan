@@ -5,6 +5,7 @@
 // shadows stay under a few dozen draw calls via instancing, with low/medium/high tiers.
 import * as THREE from '../vendor/three.module.js?v1';
 import { setMood, SFX } from './audio.js?v4';
+import { loadCast } from './actors.js?v1';
 
 const ROAD_L = 48, ROAD_R = 352, ROAD_C = 200;
 const SCALE = 0.03;
@@ -183,6 +184,8 @@ class World3D {
     this.bossRig = buildRig();
     this.dressBoss();
     this.scene.add(this.bossRig.root);
+    this.cast = null;
+    loadCast(this.scene).then(c => { this.cast = c; }).catch(e => console.warn('characters', e));
     this.resize();
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { this.fontGen++; });
   }
@@ -860,6 +863,7 @@ class World3D {
     const counts = {};
     for (const k of Object.keys(this.factions)) counts[k] = 0;
     this._sh = 0; this._blob = 0; this.muzzlePos.length = 0; this.nearZ = 0;
+    const useCast = !!(this.cast && this.cast.ready);
     const playing = game.state === 'play';
     if (playing && this._prev !== 'play') { this.intro = this.reduce ? 0 : 1.45; this._snap = true; this.hordeDone.clear(); this.bossCine = false; this.bossDieT = 0; }
     this._prev = game.state;
@@ -872,7 +876,7 @@ class World3D {
       { tw: 0.42, th: 0.5, gw: 0.06, gh: 0.06, gd: 0.42 },
     ];
     const wname = game.weapon && game.weapon.name;
-    if (game.squad > 0 && game.state !== 'end') {
+    if (!useCast && game.squad > 0 && game.state !== 'end') {
       const turn = clamp(Math.abs((game.targetX || game.px) - game.px) / 80, 0, 1);
       const spreadK = 1.85 - turn * 0.55 + Math.sin(this.time * 1.6) * 0.04;
       const R = (game.squadR ? game.squadR() : 18) * spreadK;
@@ -928,7 +932,7 @@ class World3D {
       if (it.uid) this.shown.set(it.uid, vis);
       const near = ahead < (T.rigs > 60 ? 34 : 20);
       const cols = this.zombieColors(type, it.v || 0, it.uid || ii);
-      for (let b = 0; b < vis; b++) {
+      for (let b = 0; b < vis && !useCast; b++) {
         const bo = it.bo || [0, 0, 0];
         const ox = bo[b * 3] || 0, oz = bo[b * 3 + 1] || 0;
         const x = p.x + ox * SCALE, z = p.z - oz * SCALE;
@@ -977,10 +981,12 @@ class World3D {
       this.burst(p.x, 1.1, p.z, '#9ccc65', it.type === 'brute' ? 16 : 8, it.type === 'brute' ? 4 : 2.4);
       if (this.dead.length > 24) this.dead.shift();
     }
+    const dieFor = useCast ? 1.15 : 0.6;
     let di = 0;
     for (const d of this.dead) {
       d.t += gdt || realDt;
-      if (d.t > 0.6) continue;
+      if (d.t > dieFor) continue;
+      if (useCast) continue;
       const facName = d.type === 'runner' ? 'runner' : d.type === 'brute' ? 'brute' : 'zombie';
       if (counts[facName] >= this.factions[facName].max) continue;
       const cols = this.zombieColors(d.type, d.v, d.uid);
@@ -995,7 +1001,14 @@ class World3D {
       });
       counts[facName]++; di++;
     }
-    this.dead = this.dead.filter(d => d.t <= 0.6);
+    this.dead = this.dead.filter(d => d.t <= dieFor);
+    if (useCast) {
+      this.updateBoss(game, realDt);
+      this._sh = this.cast.sync(game, this, gdt || realDt);
+      this.charStats = this.cast.stats;
+      for (const k of Object.keys(counts)) counts[k] = 0;
+      this._blob = 0;
+    }
     for (const k of Object.keys(this.factions)) {
       const f = this.factions[k];
       this.commit(f.torso, counts[k]); this.commit(f.head, counts[k]); this.commit(f.face, counts[k]);
@@ -1003,7 +1016,7 @@ class World3D {
     }
     this.commit(this.blobs, this._blob);
     this.commit(this.shadows, this._sh);
-    this.updateBoss(game, realDt);
+    if (!useCast) this.updateBoss(game, realDt);
     // muzzle flashes
     const flashOn = game.muz > 0 && game.state === 'play';
     _col.set(game.flashColor || '#ffe066');
@@ -1028,6 +1041,23 @@ class World3D {
     const bo = game.boss;
     const rig = this.bossRig;
     if (!bo) { rig.root.visible = false; return; }
+    if (this.cast && this.cast.ready) {
+      if (bo.dead && !this.bossDieT) {
+        this.bossDieT = this.time;
+        const p = this.xz(bo.x, bo.at, game.dist || 0);
+        this.burst(p.x, 2.2, p.z, '#ffd24a', 22, 5);
+        this.burst(p.x, 1.4, p.z, '#6e9b4f', 18, 4);
+      }
+      if (!bo.dead) this.bossDieT = 0;
+      if (bo.active && !bo.dead && !this.bossCine && game.state === 'play') {
+        this.bossCine = true; this.hordeT = Math.max(this.hordeT, 1.7);
+        game.pop(ROAD_C, game.PY - 190, 'BOSS', '#ff5a4a', 40);
+        if (game.punch) game.punch(0.05, 9, 'rgba(180,16,30,.4)');
+        try { SFX.boss(); } catch (e) {}
+      }
+      rig.root.visible = false;
+      return;
+    }
     if (bo.dead && !this.bossDieT) {
       this.bossDieT = this.time;
       const p = this.xz(bo.x, bo.at, game.dist || 0);
@@ -1307,6 +1337,7 @@ class World3D {
     try { u.uFlashCol.value.set(fc); } catch (e) { u.uFlashCol.value.set('#ffffff'); }
     this.renderer.setRenderTarget(this.rt);
     this.renderer.render(this.scene, this.camera);
+    this.frameStats = { draws: this.renderer.info.render.calls, tris: this.renderer.info.render.triangles, tier: this.tierName };
     if (this.tier.bloom > 0) {
       this.quad.material = this.brightMat;
       this.brightMat.uniforms.tDiffuse.value = this.rt.texture;

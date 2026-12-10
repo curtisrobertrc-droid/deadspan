@@ -9,7 +9,7 @@ const outDir = join(root, 'dist');
 mkdirSync(outDir, { recursive: true });
 const zip = join(outDir, 'deadspan-itch.zip');
 if (existsSync(zip)) rmSync(zip);
-const files = ['index.html', 'style.css', 'privacy.html', 'credits.html', '.nojekyll', 'js', 'assets', 'vendor'];
+const files = ['index.html', 'style.css', 'privacy.html', 'credits.html', 'CREDITS.md', '.nojekyll', 'js', 'assets', 'vendor'];
 execFileSync('zip', ['-r', '-9', zip, ...files, '-x', '*/.DS_Store'], { cwd: root, stdio: 'inherit' });
 const mb = statSync(zip).size / 1048576;
 console.log(`wrote ${zip} (${mb.toFixed(2)} MB)`);

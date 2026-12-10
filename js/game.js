@@ -4,7 +4,7 @@ import { AUTOPLAY } from './config.js';
 import { IMG, BG, pick } from './assets.js?v8';
 import { haptic as haptic0 } from './platform.js';
 import { SFX as SFX0 } from './audio.js?v4';
-import { createWorld } from './render3d.js?v1';
+import { createWorld } from './render3d.js?v2';
 // SIM: silent fast-forward used by the fairness check (no sound, haptics or end-of-run callbacks)
 let SIM = false; const NOOP = () => {};
 const SFX = new Proxy(SFX0, { get: (o, k) => SIM ? NOOP : o[k] });

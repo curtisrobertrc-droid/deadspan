@@ -5,7 +5,7 @@ import { Ads } from './ads.js';
 import { Payments } from './payments.js';
 import { setSound, setAdMute, setSfxVolume, setMusicVolume, unlockAudio, startMusic, SFX } from './audio.js?v4';
 onAdMute(setAdMute);
-import { Game, fmt, levelInfo, ENDLESS } from './game.js?v12';
+import { Game, fmt, levelInfo, ENDLESS } from './game.js?v13';
 import { isArcadeContext, detectPlatform, loadWordBank, loadProfile, saveProfile, currentWords, ensureNickname, nicknameOf, AVATARS, scoreOf, fmtScore, recordLocal, fetchScores, submitScore, notifyParent, isoWeek, parseWords } from './arcade.js?v1';
 import { loadAssets } from './assets.js?v8';
 import { createMeta } from './meta.js?v13';
