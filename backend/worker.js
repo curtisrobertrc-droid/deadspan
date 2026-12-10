@@ -10,9 +10,12 @@
 //   POST /rewards   {initData, game}           -> {rewards:[{week,rank,coins,badges}]}  last week's prizes, once
 //   POST /ref       {initData, game, ref?, cleared?} -> {bonus, claim, invites, cleared, earned}  invite coins (500 each after invitee finishes level/night 1, once)
 //   POST /shareprep {initData, text}           -> {id}  prepared inline message for Telegram.WebApp.shareMessage (needs BOT_TOKEN)
+//                   {initData, score, best?, rank?} -> {id, kind:'challenge', link}  score card photo (GET /card.jpg). No caller text is used.
+//   GET  /card.jpg  ?score=&best=&rank=       -> image/jpeg  numbers only, public, no nicknames
 //   POST /admin/setup  header X-Admin-Secret == WEBHOOK_SECRET  -> setWebhook + setChatMenuButton + getWebhookInfo (sanitized, no token)
 // Bindings: BOT_TOKEN (secret), WEBHOOK_SECRET (secret), GAME_URL (var), DB (D1 database, schema.sql)
 // Rewards are in-game coins and cosmetic badges only. No cash, crypto or anything transferable.
+import { challengeShareSpec, cardJpegForQuery } from './scorecard.js';
 
 // Stars buy cosmetics or the premium pass track only: nothing here changes gameplay power.
 const PRODUCTS = {
@@ -35,7 +38,7 @@ const ENDLESS_KEYS = { deadspan: 'deadspan_endless' }, ENDLESS_MIN_SECS_PER_WAVE
 const boardKey = (game, mode) => (mode === 'endless' && ENDLESS_KEYS[game]) || game;
 const INVITE_COINS = 500; // coins each for inviter and invitee, once, after the invitee finishes level/night 1. Coins only, no cash.
 
-const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
+const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS' };
 const json = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { 'Content-Type': 'application/json', ...CORS } });
 const pad = n => String(n).padStart(2, '0');
 const dayKey = (d = new Date()) => d.getUTCFullYear() + '-' + pad(d.getUTCMonth() + 1) + '-' + pad(d.getUTCDate());
@@ -214,25 +217,73 @@ async function handleRef(env, user, b) {
   return { ok: true, bonus, claim, invites: stats && stats.invites || 0, cleared: (stats && stats.cleared) || 0, earned: ((stats && stats.paid) || 0) * INVITE_COINS, coins: INVITE_COINS };
 }
 
-async function prepareShare(env, user, b) {
-  if (!env.BOT_TOKEN) return { error: 'unavailable' };
-  const text = String(b.text || 'Come play Deadspan!').replace(/[\u0000-\u001f]/g, '').trim().slice(0, 180) || 'Come play Deadspan!';
-  const link = `https://t.me/DeadspanGameBot?startapp=ref_${user.id}`;
-  const r = await tg(env, 'savePreparedInlineMessage', {
+async function saveInline(env, user, result) {
+  return tg(env, 'savePreparedInlineMessage', {
     user_id: user.id,
-    result: {
-      type: 'article',
-      id: crypto.randomUUID(),
-      title: 'Deadspan',
-      description: text,
-      input_message_content: { message_text: `${text}\n${link}` },
-      reply_markup: { inline_keyboard: [[{ text: '▶ PLAY DEADSPAN', url: link }]] },
-    },
+    result,
     allow_user_chats: true,
     allow_bot_chats: true,
     allow_group_chats: true,
+    allow_channel_chats: true,
   });
-  return r && r.ok && r.result && r.result.id ? { id: r.result.id } : { error: 'tg_error' };
+}
+const preparedId = r => (r && r.ok && r.result && r.result.id) || null;
+
+// /start advertises both games. Deadspan stays a web_app button so a start payload still opens the mini app.
+export function startMessage(gameUrl, param) {
+  const base = gameUrl || 'https://curtisrobertrc-droid.github.io/deadspan/';
+  const url = base + (param ? `${base.includes('?') ? '&' : '?'}startapp=${encodeURIComponent(param)}` : '');
+  return {
+    text: '🧟 Welcome to Deadspan Arcade!\n\n🌉 Deadspan: hold the bridge against the zombie horde.\n🏰 Outpost: merge turrets and hold the wall until dawn.\n\nBoth free, no sign-up. Pick a game:',
+    reply_markup: {
+      inline_keyboard: [
+        [{ text: '▶ PLAY DEADSPAN', web_app: { url } }],
+        [{ text: '🏰 PLAY OUTPOST', url: 'https://t.me/DeadspanGameBot/outpost' }],
+      ],
+    },
+  };
+}
+
+async function prepareShare(env, user, b, req) {
+  if (!env.BOT_TOKEN) return { error: 'unavailable' };
+  const spec = challengeShareSpec(user.id, b, new URL(req.url).origin);
+  if (spec) {
+    // Caption, link and photo are built from the signed-in user and the numeric score. Caller text is ignored.
+    const photo = await saveInline(env, user, {
+      type: 'photo',
+      id: crypto.randomUUID(),
+      photo_url: spec.photo,
+      thumbnail_url: spec.photo,
+      photo_width: spec.width,
+      photo_height: spec.height,
+      caption: `${spec.text}\n${spec.link}`,
+      reply_markup: { inline_keyboard: [[{ text: '▶ BEAT THIS SCORE', url: spec.link }]] },
+    });
+    const photoId = preparedId(photo);
+    if (photoId) return { id: photoId, kind: 'challenge', link: spec.link };
+    const article = await saveInline(env, user, {
+      type: 'article',
+      id: crypto.randomUUID(),
+      title: 'Deadspan',
+      description: spec.text,
+      input_message_content: { message_text: `${spec.text}\n${spec.link}` },
+      reply_markup: { inline_keyboard: [[{ text: '▶ BEAT THIS SCORE', url: spec.link }]] },
+    });
+    const articleId = preparedId(article);
+    if (articleId) return { id: articleId, kind: 'challenge', link: spec.link };
+    return { error: 'tg_error' };
+  }
+  const text = String(b.text || 'Come play Deadspan!').replace(/[\u0000-\u001f]/g, '').trim().slice(0, 180) || 'Come play Deadspan!';
+  const link = `https://t.me/DeadspanGameBot?startapp=ref_${user.id}`;
+  const r = await saveInline(env, user, {
+    type: 'article',
+    id: crypto.randomUUID(),
+    title: 'Deadspan',
+    description: text,
+    input_message_content: { message_text: `${text}\n${link}` },
+    reply_markup: { inline_keyboard: [[{ text: '▶ PLAY DEADSPAN', url: link }]] },
+  });
+  return preparedId(r) ? { id: preparedId(r) } : { error: 'tg_error' };
 }
 
 export default {
@@ -240,6 +291,11 @@ export default {
     const url = new URL(req.url);
     if (req.method === 'OPTIONS') return new Response(null, { headers: CORS });
     // Health works without BOT_TOKEN so we can confirm the Worker and D1 are up before Rob sets the secret.
+    if (req.method === 'GET' && url.pathname === '/card.jpg') {
+      const jpeg = cardJpegForQuery(url.searchParams);
+      if (!jpeg) return new Response('bad card', { status: 400, headers: CORS });
+      return new Response(jpeg, { status: 200, headers: { 'Content-Type': 'image/jpeg', 'Cache-Control': 'public, max-age=86400', ...CORS } });
+    }
     if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/health')) {
       let db = false;
       try { if (env.DB) { await env.DB.prepare('SELECT 1 AS ok').first(); db = true; } } catch {}
@@ -268,11 +324,8 @@ export default {
         }
       } else if (u.message && /^\/start/.test(u.message.text || '')) {
         const param = (u.message.text.split(' ')[1] || '');
-        await tg(env, 'sendMessage', {
-          chat_id: u.message.chat.id,
-          text: '🧟 The horde is on the bridge. Grow your squad, pick the right gates, hold the line.\n\nTap PLAY to start, free, with no sign-up.',
-          reply_markup: { inline_keyboard: [[{ text: '▶ PLAY DEADSPAN', web_app: { url: env.GAME_URL + (param ? `?startapp=${encodeURIComponent(param)}` : '') } }]] },
-        });
+        const welcome = startMessage(env.GAME_URL, param);
+        await tg(env, 'sendMessage', { chat_id: u.message.chat.id, text: welcome.text, reply_markup: welcome.reply_markup });
       } else if (u.message && /^\/paysupport/.test(u.message.text || '')) {
         await tg(env, 'sendMessage', { chat_id: u.message.chat.id, text: 'For help with a Stars purchase, reply here with what you bought and when, and we will sort it out.' });
       }
@@ -303,7 +356,7 @@ export default {
     if (url.pathname === '/rewards') return json(await claimRewards(env, user, game));
     if (url.pathname === '/ref') return json(await handleRef(env, user, Object.assign({}, b, { game })));
     if (url.pathname === '/shareprep') {
-      const r = await prepareShare(env, user, b);
+      const r = await prepareShare(env, user, b, req);
       return json(r, r.error ? (r.error === 'unavailable' ? 503 : 502) : 200);
     }
     return json({ error: 'not_found' }, 404);
