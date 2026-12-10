@@ -60,43 +60,95 @@ function noise(name, dur, vol = 0.4, gap = 60) {
   s.connect(f); f.connect(g); g.connect(sfxBus); s.start(t);
 }
 
-// Quiet minor pulse. Scheduled a bar ahead; skipped while muted, ad-muted, or the tab is hidden.
-const SCALE = [220, 261.63, 311.13, 349.23, 392, 466.16];
+// Adaptive layers. The drone is always there; pulse, drums and an arp come in as the fight gets hotter.
+// Biome shifts the key. Everything is still synthesised — no audio files, no remote fonts of sound.
+const SCALES = [
+  [220, 261.63, 311.13, 349.23, 392, 466.16],
+  [196, 233.08, 261.63, 311.13, 349.23, 392],
+  [184.99, 220, 246.94, 293.66, 329.63, 369.99],
+  [233.08, 277.18, 311.13, 349.23, 415.3, 466.16],
+];
+const ROOTS = [55, 49, 46.25, 58.27];
+let mood = { intensity: 0.22, biome: 0, boss: false, dash: false, danger: 0, playing: false, slow: false };
+let windGain = null, waterGain = null, fireGain = null;
+
 function musicNote(t, f, dur, vol, type) {
   const o = ctx.createOscillator(), g = ctx.createGain();
-  o.type = type; o.frequency.setValueAtTime(f, t);
+  o.type = type; o.frequency.setValueAtTime(Math.max(20, f), t);
   g.gain.setValueAtTime(0.0001, t);
-  g.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol), t + 0.04);
+  g.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol), t + 0.03);
   g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
   o.connect(g); g.connect(musicBus); o.start(t); o.stop(t + dur + 0.03);
 }
-function scheduleBar() {
+function loopBed(freq) {
+  const dur = 1.4;
+  const b = ctx.createBuffer(1, Math.floor(ctx.sampleRate * dur), ctx.sampleRate), d = b.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  const s = ctx.createBufferSource(); s.buffer = b; s.loop = true;
+  const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = freq;
+  const g = ctx.createGain(); g.gain.value = 0;
+  s.connect(f); f.connect(g); g.connect(musicBus); s.start();
+  return g;
+}
+function ensureAmbient() {
+  if (windGain || !ctx) return;
+  windGain = loopBed(680); waterGain = loopBed(380); fireGain = loopBed(1500);
+}
+export function setMood(m) {
+  if (m) mood = m;
+  if (!ctx) return;
+  ensureAmbient();
+  const on = userOn && !adMuted ? musicVol : 0;
+  const play = (mood.playing ? 1 : 0.4) * on;
+  const now = ctx.currentTime;
+  windGain.gain.setTargetAtTime(0.04 * play, now, 0.25);
+  const water = (mood.biome === 0 || mood.biome === 2) ? 0.055 : 0.012;
+  waterGain.gain.setTargetAtTime(water * play, now, 0.3);
+  const fire = mood.biome === 3 ? 0.07 : mood.biome === 1 ? 0.04 : 0.008;
+  fireGain.gain.setTargetAtTime(fire * play, now, 0.3);
+}
+function scheduleStep() {
   if (!ctx || !userOn || adMuted || musicVol <= 0.001 || document.hidden) return;
-  const t = ctx.currentTime + 0.06;
-  musicNote(t, 55, 1.35, 0.22, 'sine');
-  musicNote(t, SCALE[bar % SCALE.length], 0.32, 0.11, 'triangle');
-  musicNote(t + 0.46, SCALE[(bar + 2) % SCALE.length], 0.32, 0.08, 'triangle');
-  musicNote(t + 0.92, SCALE[(bar + 3) % SCALE.length] / 2, 0.4, 0.07, 'sine');
+  const I = Math.max(0, Math.min(1, mood.intensity || 0));
+  const scale = SCALES[(mood.biome | 0) % 4];
+  const root = ROOTS[(mood.biome | 0) % 4];
+  const slow = mood.slow ? 0.75 : 1;
+  const t = ctx.currentTime + 0.05;
+  musicNote(t, root * (mood.boss ? 0.5 : 1), 1.1, 0.16 * slow, 'sine');
+  if (I > 0.18) musicNote(t, root * 2, 0.28, 0.07 * I * slow, 'triangle');
+  if (I > 0.38 && bar % 2 === 0) musicNote(t, 130, 0.09, 0.12 * slow, 'sine');
+  if (I > 0.48) noise('hat', 0.025, 0.035 * I, 40);
+  if (I > 0.55) musicNote(t + 0.16, scale[(bar + (mood.dash ? 2 : 0)) % scale.length], 0.22, 0.07 * slow, 'triangle');
+  if (mood.boss || mood.danger > 0.65) musicNote(t, scale[(bar + 5) % scale.length] * 2, 0.45, 0.05 * slow, 'sawtooth');
+  if (mood.playing && bar % 2 === 0) noise('step', 0.03, 0.028, 70);
   bar++;
 }
 export function startMusic() {
   if (musicTimer || musicVol <= 0.001) return;
   if (!ac()) return;
-  const loop = () => { scheduleBar(); musicTimer = setTimeout(loop, 1400); };
+  ensureAmbient();
+  const loop = () => {
+    scheduleStep();
+    const I = mood.intensity || 0;
+    const ms = Math.max(240, 460 - I * 150 - (mood.boss ? 40 : 0) - (mood.dash ? 30 : 0));
+    musicTimer = setTimeout(loop, ms);
+  };
   loop();
 }
 
 export const SFX = {
-  shoot: () => tone('shoot', 900, 300, 0.05, 'square', 0.05, 70),
-  hit: () => tone('hit', 300, 120, 0.06, 'triangle', 0.12, 35),
+  shoot: () => { tone('shoot', 880, 280, 0.05, 'square', 0.045, 60); noise('shootn', 0.035, 0.06, 40); },
+  hit: () => { tone('hit', 320, 110, 0.05, 'triangle', 0.1, 30); noise('hitn', 0.04, 0.07, 28); },
   tick: () => tone('tick', 1400, 1100, 0.03, 'triangle', 0.07, 45),
-  kill: () => tone('kill', 220, 60, 0.12, 'sawtooth', 0.12, 45),
+  kill: () => { tone('kill', 220, 60, 0.12, 'sawtooth', 0.1, 40); noise('killn', 0.08, 0.09, 40); },
   gateGood: () => { tone('g1', 520, 1040, 0.15, 'triangle', 0.3, 0); setTimeout(() => tone('g2', 780, 1560, 0.15, 'triangle', 0.25, 0), 70); },
   gateBad: () => tone('gb', 300, 90, 0.3, 'sawtooth', 0.25, 0),
-  boom: () => noise('boom', 0.45, 0.6, 80),
+  boom: () => { noise('boom', 0.45, 0.55, 70); tone('boomm', 90, 36, 0.32, 'sine', 0.18, 70); },
   bite: () => tone('bite', 160, 50, 0.15, 'sawtooth', 0.3, 60),
   power: () => { tone('p1', 400, 800, 0.1, 'square', 0.2, 0); setTimeout(() => tone('p2', 600, 1200, 0.12, 'square', 0.2, 0), 90); },
   coin: () => tone('coin', 1200, 1800, 0.08, 'square', 0.12, 50),
+  horde: () => { tone('horde', 98, 48, 0.42, 'sawtooth', 0.16, 250); noise('horden', 0.3, 0.22, 250); },
+  boss: () => { tone('boss', 64, 36, 0.55, 'sawtooth', 0.2, 400); setTimeout(() => tone('boss2', 128, 70, 0.28, 'square', 0.1, 0), 140); },
   win: () => [0, 120, 240, 400].forEach((d, i) => setTimeout(() => tone('w' + i, [523, 659, 784, 1046][i], [523, 659, 784, 1046][i] * 1.01, 0.22, 'triangle', 0.3, 0), d)),
   lose: () => [0, 180, 360].forEach((d, i) => setTimeout(() => tone('l' + i, [330, 262, 196][i], [320, 250, 150][i], 0.3, 'sawtooth', 0.2, 0), d)),
 };

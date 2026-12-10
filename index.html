@@ -12,7 +12,9 @@
 <link rel="icon" href="assets/icon.svg">
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <link rel="preload" as="image" href="assets/img/bg.webp?v3" type="image/webp">
-<link rel="stylesheet" href="style.css?v14">
+<link rel="preload" as="font" type="font/woff2" href="assets/fonts/RussoOne-Regular.woff2" crossorigin>
+<link rel="preload" as="font" type="font/woff2" href="assets/fonts/Outfit-700.woff2" crossorigin>
+<link rel="stylesheet" href="style.css?v15">
 </head>
 <body>
 <div id="wrap"><canvas id="cv"></canvas></div>
@@ -49,6 +51,7 @@
   <div class="hbar"><span id="hudLevel" class="pill lvlpill">LEVEL 1</span><button id="btnPause" class="hudbtn" type="button" aria-label="Pause">❚❚</button><span class="pill coinpill"><img src="assets/img/coin.webp" alt="" onerror="this.outerHTML='🪙'"> <b id="hudCoins">0</b></span></div>
   <div class="prog"><div id="hudBar"></div></div>
   <div id="hudWeapon">Rifle</div>
+  <div id="bossBar" hidden><b>BRIDGE BOSS</b><div><i id="bossBarFill"></i></div></div>
   <div id="touchPads">
     <button id="padL" class="pad" type="button" aria-label="Steer left">◀</button>
     <button id="padR" class="pad" type="button" aria-label="Steer right">▶</button>
@@ -113,6 +116,15 @@
   <h2>Settings</h2>
   <label class="setrow">Sound effects<input id="sfxVol" type="range" min="0" max="100" value="80"></label>
   <label class="setrow">Music<input id="musVol" type="range" min="0" max="100" value="45"></label>
+  <div class="setrow">Graphics
+    <div class="row" id="gfxRow">
+      <button type="button" data-gfx="auto">Auto</button>
+      <button type="button" data-gfx="low">Low</button>
+      <button type="button" data-gfx="medium">Med</button>
+      <button type="button" data-gfx="high">High</button>
+    </div>
+    <small id="gfxNote"></small>
+  </div>
   <button id="btnMute" class="big" type="button">MUTE</button>
   <button class="ghost" type="button" data-close>Close</button>
 </div></div>
@@ -137,6 +149,6 @@
 </div></div>
 
 <div id="toast"></div>
-<script type="module" src="js/main.js?v16"></script>
+<script type="module" src="js/main.js?v17"></script>
 </body>
 </html>

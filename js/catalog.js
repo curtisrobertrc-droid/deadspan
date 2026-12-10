@@ -41,6 +41,8 @@ export const CATALOG = [
 export function applyTo(game, eq, byId) {
   const g = id => byId[id] || {};
   const s = g(eq.skin); game.solKey = s.c ? tinted('soldier', s.id, s.c, s.mode) : null;
+  game.solColor = s.c || '#2f6fe0';
   const f = g(eq.flash); game.flashKey = f.c ? tinted('flash', f.id, f.c, 'color', 0.85) : null;
+  game.flashColor = f.c || '#ffe066';
   game.cos = { tracer: g(eq.tracer).v || null, kill: g(eq.kill).v || null, banner: g(eq.banner).v || null };
 }
