@@ -185,6 +185,17 @@ button{text-shadow:0 1px 0 rgba(0,0,0,.35)}
 button.endless{display:flex;flex-direction:column;align-items:center;gap:2px;padding:9px 26px;margin-top:-4px;background:linear-gradient(#b48cff 0%,#7b4fe0 48%,#6438cc 52%,#7444d8 100%);box-shadow:inset 0 3px 0 rgba(255,255,255,.35),inset 0 -3px 0 rgba(0,0,0,.2),0 5px 0 #0a0f18}
 button.endless b{font-size:20px;letter-spacing:1px}
 button.endless small{font-size:11px;font-weight:700;opacity:.92}
+button.dailyrun{display:flex;flex-direction:column;align-items:center;gap:2px;width:min(360px,100%);padding:10px 22px;color:#2a1600;text-shadow:none;background:linear-gradient(#ffe58a 0%,#f0b429 48%,#e09a00 52%,#f0b429 100%);box-shadow:inset 0 3px 0 rgba(255,255,255,.55),inset 0 -3px 0 rgba(0,0,0,.18),0 5px 0 #6a4a00}
+button.dailyrun b{font-family:"Russo One",Impact,sans-serif;font-size:22px;letter-spacing:.5px;font-weight:400}
+button.dailyrun small{font-size:12px;font-weight:800;color:#3a2508;opacity:1}
+.hudmod{margin-top:6px;font-weight:800;letter-spacing:.4px}
+.practicetag{margin-top:8px;padding:6px 14px;border-radius:999px;background:#3a2208;color:#ffd36b;font-weight:900;letter-spacing:.4px;border:2px solid #e0a800;text-shadow:none}
+.practicetag[hidden],.hudmod[hidden],#resMode[hidden],#resRank[hidden],#resBoard[hidden]{display:none !important}
+.resmode{margin:0;font-weight:900;letter-spacing:1px}
+.resmode.scored{color:#7ec850}
+.resmode.practice{color:#ffd36b}
+.resrank{margin:0;font-weight:800;color:#ffe7a3}
+#resBoard{display:flex;flex-direction:column;gap:6px;max-height:240px;overflow:auto;text-align:left}
 .scoreblock{display:flex;flex-direction:column;align-items:center;gap:2px}
 .scoreblock span{font-size:12px;letter-spacing:2px;font-weight:800;opacity:.75}
 .scoreblock b{font-size:42px;line-height:1;font-weight:900;-webkit-text-stroke:1.5px #0a0f18;paint-order:stroke fill}
@@ -197,7 +208,7 @@ button.endless small{font-size:11px;font-weight:700;opacity:.92}
 .card button.big{padding:14px 18px;white-space:nowrap}
 /* short screens (Telegram's header eats ~60px): keep the whole menu on screen */
 @media (min-height:780px){#menu{padding-bottom:calc(env(safe-area-inset-bottom) + 56px)}}
-@media (max-height:800px){#menu{gap:10px}#menu .logo{font-size:56px}.lvl{padding:5px 18px;font-size:19px}#menu button.big{font-size:26px;padding:11px 46px}.row button{padding:9px 12px}button.endless{padding:7px 22px}}
+@media (max-height:860px){#menu{gap:8px;justify-content:flex-start;padding-top:calc(env(safe-area-inset-top) + 56px)}#menu .logo{font-size:48px}#menu .tag{font-size:14px}.lvl{padding:4px 16px;font-size:18px}#menu button.big{font-size:24px;padding:10px 40px}.row button{padding:8px 10px}button.endless,button.dailyrun{padding:6px 16px}button.dailyrun b{font-size:18px}}
 @media (max-height:730px){#menu .how,#moreGames{display:none}#menu .logo{font-size:46px}#menu .tag{font-size:13px}#menu{gap:8px;justify-content:flex-start;padding-top:calc(env(safe-area-inset-top) + 56px);overflow-y:auto}.scoreblock b{font-size:32px}.card{padding:16px;gap:8px}#menu footer{margin-top:4px}}
 @media (prefers-reduced-motion:reduce){.screen,.card,button.big{animation:none;transition:none}}
 

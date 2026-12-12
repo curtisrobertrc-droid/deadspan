@@ -3,8 +3,9 @@
 import { AUTOPLAY } from './config.js';
 import { IMG, BG, pick } from './assets.js?v8';
 import { haptic as haptic0 } from './platform.js';
-import { SFX as SFX0 } from './audio.js?v4';
-import { createWorld } from './render3d.js?v2';
+import { SFX as SFX0 } from './audio.js?v5';
+import { createWorld } from './render3d.js?v3';
+import { runRandom, setRunRng, setAudioRng } from './daily.js?v1';
 // SIM: silent fast-forward used by the fairness check (no sound, haptics or end-of-run callbacks)
 let SIM = false; const NOOP = () => {};
 const SFX = new Proxy(SFX0, { get: (o, k) => SIM ? NOOP : o[k] });
@@ -20,11 +21,11 @@ const BOSS_H = 520, SOL_H = 47;
 // v4 spacing: road between a gate pair and the crowd behind it, and between a crowd and the next gate
 const GAP_GATE = [430, 150], GAP_CROWD = [360, 120], LEN_K = 1.3, HP_K = 2.4;
 // shots needed to tick a gate by one step (× and ÷ take longer)
-function bodies(type) { const n = NB[type], o = []; for (let k = 0; k < n; k++) { const a = k * 2.4 + Math.random() * 0.8, r = n === 1 || k === 0 ? 0 : 15 + Math.random() * 12; o.push(Math.cos(a) * r * 1.25, Math.sin(a) * r * 0.8, Math.random() * 6); } return o; }
+function bodies(type) { const n = NB[type], o = []; for (let k = 0; k < n; k++) { const a = k * 2.4 + runRandom() * 0.8, r = n === 1 || k === 0 ? 0 : 15 + runRandom() * 12; o.push(Math.cos(a) * r * 1.25, Math.sin(a) * r * 0.8, runRandom() * 6); } return o; }
 const ZIMG = { zombie: ['zombie1', 'zombie2'], runner: ['runner'], brute: ['brute'] };
 function rr(c, x, y, w, h, r) { c.beginPath(); if (c.roundRect) c.roundRect(x, y, w, h, r); else c.rect(x, y, w, h); }
 const REDUCE = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
-const rnd = (a, b) => a + Math.random() * (b - a);
+const rnd = (a, b) => a + runRandom() * (b - a);
 let UID = 1;
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 function mulberry(seed) { return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
@@ -200,13 +201,41 @@ export class Game {
   // Waves never stop. Difficulty is "effective level" Le = 1 + 0.6 per wave (wave 10 ~ level 7, wave 30 ~ level 19,
   // wave 50 ~ level 31) and the squad is capped at 150, so the first waves play like level 1 and it climbs steadily until the squad falls.
   startEndless(startSquad, up, seed = (Math.random() * 1e9) | 0) {
+    setRunRng(null); setAudioRng(null);
+    this.dailyRun = null; this.dailyPlan = null; this.dailyPractice = false;
     this.setupLevel(1, startSquad, up, {}); this.items.length = 0; this.waveQ.length = 0;
     this.endless = true; this.coinK = ENDLESS.COIN_K; this.finishAt = Infinity; this.info = { boss: false, length: Infinity };
     this.eR = mulberry(seed); this.genAt = 320; this.genSeg = 0; this.waveN = 0; this.L = 1;
     this.genEndless(); this.state = 'play';
   }
+  // Daily is endless with a date seed. The road comes from js/daily.js; juice uses a second stream.
+  startDaily(startSquad, up, run, practice) {
+    setRunRng(run.vfx); setAudioRng(run.audio);
+    this.setupLevel(1, startSquad, up, {}); this.items.length = 0; this.waveQ.length = 0; this.boss = null;
+    this.endless = true; this.dailyRun = run; this.dailyPlan = run.plan; this.dailyPractice = !!practice;
+    this.coinK = ENDLESS.COIN_K; this.finishAt = Infinity; this.info = { boss: false, length: Infinity };
+    this.wave = 0; this.L = 1;
+    this._takeDaily(run.pull({ dist: 0 }));
+    if (run.plan.modifier.id === 'fog') this.biome = 2;
+    this.state = 'play';
+  }
+  _takeDaily(list) {
+    for (const it of list) {
+      if (it.k === 'boss') {
+        if (!this.boss || this.boss.dead) this.boss = { k: 'boss', at: it.at, x: it.x || ROAD_C, hp: it.hp, max: it.hp, r: 72, sp: 26, flash: 0, active: false };
+        continue;
+      }
+      this.items.push(it);
+      if (it.w && this.waveQ.indexOf(it.w) < 0) this.waveQ.push(it.w);
+    }
+  }
   endlessLevel(waveN) { return 1 + waveN * ENDLESS.LV_PER_WAVE; }
   genEndless() {
+    if (this.dailyRun) {
+      this._takeDaily(this.dailyRun.pull({ dist: this.dist }));
+      this.L = Math.max(1, Math.floor(this.endlessLevel(this.wave)));
+      return;
+    }
     const R = this.eR;
     while (this.genAt < this.dist + 1900) {
       const Le = this.endlessLevel(this.waveN), Li = Math.max(1, Math.floor(Le));
@@ -225,7 +254,11 @@ export class Game {
     return { k: 'g', at, L: a, R: b, done: false, hitL: 0, hitR: 0, need: Math.round(3 + Math.min(L, 20) * 0.35), cap: 12 + L * 2, flashL: 0, flashR: 0, bumpL: 0, bumpR: 0, style };
   }
 
-  start(L, startSquad, up) { this.setupLevel(L, startSquad, up, this.fairScale(L, startSquad, up)); this.state = 'play'; }
+  start(L, startSquad, up) {
+    setRunRng(null); setAudioRng(null);
+    this.dailyRun = null; this.dailyPlan = null; this.dailyPractice = false;
+    this.setupLevel(L, startSquad, up, this.fairScale(L, startSquad, up)); this.state = 'play';
+  }
   // Fairness check: fast-forward the whole level with a weaker-than-real player (best gate choice, 62% damage).
   // If that player dies, soften the crowd that killed it and try again, so an opening is never impossible for the squad you have.
   fairScale(L, startSquad, up) {
@@ -254,13 +287,13 @@ export class Game {
 
   // ---------- cosmetics (visual only) ----------
   tracerCol() { const t = this.cos && this.cos.tracer; return !t ? this.weapon.col : t === 'rainbow' ? `hsl(${(this.t * 240) % 360 | 0},100%,65%)` : t; }
-  killCol(i) { const k = this.cos && this.cos.kill; return k ? k[(Math.random() * k.length) | 0] : i ? '#9b1c1c' : '#6fbf4f'; }
+  killCol(i) { const k = this.cos && this.cos.kill; return k ? k[(runRandom() * k.length) | 0] : i ? '#9b1c1c' : '#6fbf4f'; }
 
   // ---------- helpers ----------
   sy(at) { return this.PY - (at - this.dist); }
   squadR() { return 10 + Math.sqrt(Math.min(this.squad, 400)) * 4.2; }
   pop(x, y, txt, col = '#fff', size = 18) { if (this.pops.length > 40) this.pops.shift(); this.pops.push({ x, y, txt, col, size, t: 0 }); }
-  burst(x, y, col, n = 8, sp = 160, grav = 0) { for (let i = 0; i < n && this.parts.length < 320; i++) { const a = Math.random() * 6.283, s = rnd(sp * 0.3, sp); this.parts.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: rnd(0.3, 0.7), t: 0, col, r: rnd(1.6, 3.8), grav }); } }
+  burst(x, y, col, n = 8, sp = 160, grav = 0) { for (let i = 0; i < n && this.parts.length < 320; i++) { const a = runRandom() * 6.283, s = rnd(sp * 0.3, sp); this.parts.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: rnd(0.3, 0.7), t: 0, col, r: rnd(1.6, 3.8), grav }); } }
   addShake(v) { this.shake = Math.min(18, this.shake + v); }
   // Short freeze + shake + a tinted flash. Skipped during the fairness sim so timing stays identical.
   punch(stop, shake, color) {
@@ -329,7 +362,7 @@ export class Game {
       this.pop(bx, by - 10, it.k === 'wreck' ? 'CRASH!' : 'SNAP!', '#ffb347', 22);
     }
   }
-  lose() { if (this.over) return; this.over = true; this.state = 'end'; if (SIM) return; SFX.lose(); haptic('error'); this.punch(0.06, 13, 'rgba(180,16,16,.5)'); setTimeout(() => this.hooks.onEnd({ win: false, endless: this.endless, wave: this.wave, dist: this.dist, L: this.L, coins: Math.floor(this.coins), kills: this.kills, peak: this.peakSquad, progress: Math.min(1, this.dist / this.finishAt) }), 700); }
+  lose() { if (this.over) return; this.over = true; this.state = 'end'; if (SIM) return; SFX.lose(); haptic('error'); this.punch(0.06, 13, 'rgba(180,16,16,.5)'); const end = { win: false, endless: this.endless, wave: this.wave, dist: this.dist, L: this.L, coins: Math.floor(this.coins), kills: this.kills, peak: this.peakSquad, progress: Math.min(1, this.dist / this.finishAt) }; if (this.dailyPlan) { end.daily = true; end.practice = !!this.dailyPractice; end.dailyNumber = this.dailyPlan.number; end.modifier = this.dailyPlan.modifier.name; end.date = this.dailyPlan.key; } setTimeout(() => this.hooks.onEnd(end), 700); }
   win() { if (this.over) return; this.over = true; this.state = 'end'; if (SIM) return; if (this.info && this.info.boss) this.slowMo = Math.max(this.slowMo || 0, 0.8); SFX.win(); haptic('success'); this.punch(0.03, 5, 'rgba(255,214,80,.28)'); const bonus = 30 + this.L * 10 + (this.info.boss ? 100 + this.L * 15 : 0) + Math.floor(this.squad / 2); this.coins += bonus; const bn = (this.cos && this.cos.banner) || {}; this.pop(ROAD_C, this.PY - 120, bn.t || 'CLEARED!', bn.c || '#ffd43b', 40); this.burst(ROAD_C, this.PY - 60, '#ffd43b', 36, 300, 180); this.coins = Math.floor(this.coins); setTimeout(() => this.hooks.onEnd({ win: true, L: this.L, coins: this.coins, bonus, kills: this.kills, peak: this.peakSquad, squad: this.squad, progress: 1 }), 900); }
 
   // ---------- update ----------
@@ -345,7 +378,13 @@ export class Game {
     this.shake *= Math.pow(0.08, dt);
     if (this.flashA > 0) this.flashA = Math.max(0, this.flashA - dt * 2.2);
     if (this.state !== 'play') return;
-    if (this.endless) this.biome = (this.wave / 8 | 0) % 4;
+    if (this.endless) {
+      this.biome = (this.wave / 8 | 0) % 4;
+      if (this.dailyPlan) {
+        this.biome = (this.dailyPlan.biome0 + (this.wave / 8 | 0)) % 4;
+        if (this.dailyPlan.modifier.id === 'fog') this.biome = 2;
+      }
+    }
 
     if (AUTOPLAY) this.autopilot();
     if (this.steer) this.targetX = clamp(this.targetX + this.steer * 360 * dt, ROAD_L + 14, ROAD_R - 14);
@@ -353,6 +392,7 @@ export class Game {
 
     // scroll; stop before boss
     let speed = 125 + Math.min(this.L, 20) * 2;
+    if (this.dailyPlan && this.dailyPlan.modifier.id === 'fast') speed *= 1.34;
     if (this.boss) { const bossY = this.sy(this.boss.at); if (bossY > -130) this.boss.active = true; if (bossY > 120) speed = 0; }
     // waves: a wave is cleared when every zombie in it is gone
     while (this.waveQ.length && this.waveQ[0].n <= 0) { this.waveQ.shift(); this.wave++;
@@ -381,7 +421,7 @@ export class Game {
         const ox = shooters === 1 ? 0 : (i / (shooters - 1) - 0.5) * R * 1.6;
         for (let m = 0; m < multi; m++) {
           const a = -Math.PI / 2 + (multi > 1 ? (m - (multi - 1) / 2) * w.spread : rnd(-w.spread, w.spread));
-          const j = Math.random() * 26; this.bullets.push({ py: this.PY - 14, x: this.px + ox, y: this.PY - 14 - j, vx: Math.cos(a) * 760, vy: Math.sin(a) * 760, d: per, p: w.pierce, col: w.col, hit: null });
+          const j = runRandom() * 26; this.bullets.push({ py: this.PY - 14, x: this.px + ox, y: this.PY - 14 - j, vx: Math.cos(a) * 760, vy: Math.sin(a) * 760, d: per, p: w.pierce, col: w.col, hit: null });
         }
       }
       SFX.shoot(); this.muz = 0.05;
@@ -410,15 +450,15 @@ export class Game {
         const k = clamp(((it.x - x0) * ex + (y - y0) * ey) / el, 0, 1), dx = x0 + ex * k - it.x, dy = y0 + ey * k - y;
         if (dx * dx + dy * dy < (it.r + 4) * (it.r + 4)) {
           it.hp -= b.d; it.flash = 0.08; b.hit = it; SFX.hit();
-          if (!SIM && this.parts.length < 280 && Math.random() < 0.4) this.burst(b.x, b.y, '#fff1c4', 2, 90);
+          if (!SIM && this.parts.length < 280 && runRandom() < 0.4) this.burst(b.x, b.y, '#fff1c4', 2, 90);
           if (it.hp <= 0) this.killItem(it);
           if (--b.p <= 0) { b.dead = true; break; }
         }
       }
       if (!b.dead && this.boss && this.boss.active && !this.boss.dead) {
         const bo = this.boss, y = this.sy(bo.at); const k = clamp(((bo.x - x0) * ex + (y - y0) * ey) / el, 0, 1), dx = x0 + ex * k - bo.x, dy = y0 + ey * k - y;
-        if (dx * dx + dy * dy < bo.r * bo.r) { bo.hp -= b.d; bo.flash = 0.06; b.dead = true; if (Math.random() < 0.15) this.burst(b.x, b.y, '#6e9b4f', 2, 90);
-          if (bo.hp <= 0) { bo.dead = true; this.punch(0.065, 16, 'rgba(255,214,80,.5)'); haptic('heavy'); SFX.boom(); this.burst(bo.x, y, '#6e9b4f', 48, 380, 220); this.ghosts.push({ n: 'boss', fb: 'boss', x: bo.x, y, h: BOSS_H, t: 0 }); this.burst(bo.x, y, '#ffde3b', 24, 260, 160); this.kills++; this.win(); } }
+        if (dx * dx + dy * dy < bo.r * bo.r) { bo.hp -= b.d; bo.flash = 0.06; b.dead = true; if (runRandom() < 0.15) this.burst(b.x, b.y, '#6e9b4f', 2, 90);
+          if (bo.hp <= 0) { bo.dead = true; this.punch(0.065, 16, 'rgba(255,214,80,.5)'); haptic('heavy'); SFX.boom(); this.burst(bo.x, y, '#6e9b4f', 48, 380, 220); this.ghosts.push({ n: 'boss', fb: 'boss', x: bo.x, y, h: BOSS_H, t: 0 }); this.burst(bo.x, y, '#ffde3b', 24, 260, 160); this.kills++; if (this.endless) { this.coins += 15; this.pop(bo.x, y - 30, 'BOSS DOWN!', '#ffd43b', 34); this.boss = null; } else this.win(); } }
       }
       if (b.y < top || b.x < 0 || b.x > W) b.dead = true;
     }
@@ -569,7 +609,7 @@ export class Game {
   }
   render2d() {
     const c = this.ctx, H = this.H;
-    this.shx = (Math.random() - 0.5) * this.shake; this.shy = (Math.random() - 0.5) * this.shake;
+    this.shx = (runRandom() - 0.5) * this.shake; this.shy = (runRandom() - 0.5) * this.shake;
     this.base(); c.imageSmoothingEnabled = true;
     this.drawBg(c);
     // collect visible world entities, draw far -> near
@@ -654,6 +694,7 @@ export class Game {
       for (const i of order) {
         this.P(pts[i * 3], pts[i * 3 + 1]); const h = SOL_H * this._s, bob = Math.sin(t * 14 + i) * 0.8 * this._s;
         const w = this.spr(this.solKey || 'soldier', SPR.soldier, this._x, this._y + bob, h);
+        if (this.squadTrim && w) { this.base(); c.strokeStyle = '#f5c542'; c.lineWidth = Math.max(2, 3 * this._s); c.strokeRect(this._x - w * 0.35, this._y - h * 0.72, w * 0.7, h * 0.18); }
         if (fl && i % 3 === 0 && IMG.flash) { this.base(); c.globalCompositeOperation = 'lighter'; const fz = 14 * this._s; c.drawImage(pick(IMG[this.flashKey] || IMG.flash, fz * this.bs), this._x + w * 0.32 - fz / 2, this._y - h * 0.82 - fz / 2, fz, fz); c.globalCompositeOperation = 'source-over'; }
       }
       if (fl) { this.base(); c.globalCompositeOperation = 'lighter'; const fz = 34 * ts; if (IMG.flash) c.drawImage(pick(IMG[this.flashKey] || IMG.flash, fz * this.bs), tx - fz / 2, ty - th - fz * 0.55, fz, fz); else { c.fillStyle = '#ffe066'; c.beginPath(); c.arc(tx, ty - th, fz / 3, 0, 7); c.fill(); } c.globalCompositeOperation = 'source-over'; }

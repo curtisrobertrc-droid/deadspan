@@ -278,6 +278,7 @@ class CharacterCast {
         const gz = Math.sin(a) * r * 0.42;
         const sc = (1.62 / part.ch.rec.height) * (0.94 + (i % 5) * 0.03);
         const team = team0.clone();
+        if (game.squadTrim) team.set('#ffd24a');
         if (i % 4 === 1) team.multiplyScalar(0.78);
         else if (i % 4 === 2) team.offsetHSL(0.04, 0.08, 0.04);
         else if (i % 4 === 3) team.lerp(new THREE.Color('#f4f7fb'), 0.42);
