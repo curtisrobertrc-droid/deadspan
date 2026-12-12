@@ -1,4 +1,5 @@
 // Tiny WebAudio synth — no audio files. SFX and a short music loop share one context.
+import { audioRandom } from './daily.js?v1';
 let ctx = null, master = null, sfxBus = null, musicBus = null;
 let userOn = true, adMuted = false, sfxVol = 0.8, musicVol = 0.45;
 let musicTimer = null, bar = 0;
@@ -54,7 +55,7 @@ function noise(name, dur, vol = 0.4, gap = 60) {
   const c = ac(); if (!c) return;
   const t = c.currentTime; if (last[name] && t - last[name] < gap / 1000) return; last[name] = t;
   const b = c.createBuffer(1, Math.floor(c.sampleRate * dur), c.sampleRate), d = b.getChannelData(0);
-  for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length) ** 2;
+  for (let i = 0; i < d.length; i++) d[i] = (audioRandom() * 2 - 1) * (1 - i / d.length) ** 2;
   const s = c.createBufferSource(), g = c.createGain(), f = c.createBiquadFilter();
   f.type = 'lowpass'; f.frequency.value = 900; s.buffer = b; g.gain.value = vol;
   s.connect(f); f.connect(g); g.connect(sfxBus); s.start(t);
@@ -83,7 +84,7 @@ function musicNote(t, f, dur, vol, type) {
 function loopBed(freq) {
   const dur = 1.4;
   const b = ctx.createBuffer(1, Math.floor(ctx.sampleRate * dur), ctx.sampleRate), d = b.getChannelData(0);
-  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  for (let i = 0; i < d.length; i++) d[i] = audioRandom() * 2 - 1;
   const s = ctx.createBufferSource(); s.buffer = b; s.loop = true;
   const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = freq;
   const g = ctx.createGain(); g.gain.value = 0;

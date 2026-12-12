@@ -3,10 +3,11 @@ import { IS_PORTAL, TARGET, gameplay, loadingDone, PortalAds, onAdMute, portalSc
 import { tg, initPlatform, inTelegram, loadLocal, loadCloud, save, haptic, startParam, shareInvite, shareContent, copyInvite, inviteLink, challengeLink, userId } from './platform.js?v4';
 import { Ads } from './ads.js';
 import { Payments } from './payments.js';
-import { setSound, setAdMute, setSfxVolume, setMusicVolume, unlockAudio, startMusic, SFX } from './audio.js?v4';
+import { setSound, setAdMute, setSfxVolume, setMusicVolume, unlockAudio, startMusic, SFX } from './audio.js?v5';
 onAdMute(setAdMute);
-import { Game, fmt, levelInfo, ENDLESS } from './game.js?v13';
-import { isArcadeContext, detectPlatform, loadWordBank, loadProfile, saveProfile, currentWords, ensureNickname, nicknameOf, AVATARS, scoreOf, fmtScore, recordLocal, fetchScores, submitScore, notifyParent, isoWeek, parseWords } from './arcade.js?v2';
+import { Game, fmt, levelInfo, ENDLESS } from './game.js?v14';
+import { isArcadeContext, detectPlatform, loadWordBank, loadProfile, saveProfile, currentWords, ensureNickname, nicknameOf, AVATARS, scoreOf, fmtScore, recordLocal, fetchScores, submitScore, notifyParent, isoWeek, parseWords } from './arcade.js?v3';
+import { londonKey, planFor, createRun, firstSpawns, loadDaily, saveDaily, beginAttempt, commitScored, currentStreak, coinRoom, noteCoins } from './daily.js?v1';
 import { clampScore, challengeText, parseChallengeParam, isListNickname, uniqueNicknameForScore, bannerText, rankOnBoard, drawScoreCard, scoreCardFile, channelHref } from './challenge.js?v1';
 import { loadAssets } from './assets.js?v8';
 import { createMeta } from './meta.js?v13';
@@ -63,6 +64,17 @@ const game = new Game($('#cv'), {
       bb.hidden = !on;
       if (on) { const fill = $('#bossBarFill'); if (fill) fill.style.width = (100 * Math.max(0, g.boss.hp / g.boss.max)).toFixed(1) + '%'; }
     }
+    const practice = $('#hudPractice'), mod = $('#hudMod');
+    if (g.dailyPlan) {
+      $('#hudLevel').textContent = `Daily #${g.dailyPlan.number}`;
+      if (mod) { mod.hidden = false; mod.textContent = g.dailyPlan.modifier.name; }
+      if (practice) practice.hidden = !g.dailyPractice;
+      $('#hudCoins').textContent = fmt(S.coins + Math.min(Math.floor(g.coins), g.dailyCoinRoom0 || 0) - (g.banked || 0));
+      $('#hudBar').style.width = ((g.wave % 10) * 10) + '%';
+      return;
+    }
+    if (mod) mod.hidden = true;
+    if (practice) practice.hidden = true;
     if (g.endless) {
       $('#hudLevel').textContent = `∞ WAVE ${g.wave + 1} · ${fmtDist(g.dist)}`;
       $('#hudCoins').textContent = fmt(S.coins + Math.min(Math.floor(g.coins), g.endlessRoom0 || 0) - (g.banked || 0));
@@ -103,13 +115,25 @@ if (DEVOK) window.__meta = meta;
 
 let revived = false;
 let lastWin = false, lastReviveOffer = -1e9;
+function applyTrim() { game.squadTrim = !!loadDaily().trim; }
+applyTrim();
 async function play(m) {
-  mode = m === 'endless' ? 'endless' : 'campaign';
+  const daily = m === 'daily';
+  mode = daily ? 'daily' : m === 'endless' ? 'endless' : 'campaign';
   unlockAudio(); startMusic(); haptic('medium'); revived = false;
   if (IS_PORTAL) await PortalAds.beforePlay({ afterWin: lastWin });
   show('hud'); $('#hudWeapon').textContent = 'Rifle';
   game.banked = 0;
-  if (mode === 'endless') { endlessDay(); game.endlessRoom0 = endlessRoom(); game.startEndless(startSquad(), S.up); }
+  applyTrim();
+  if (daily) {
+    const key = londonKey();
+    const state = loadDaily();
+    const attempt = beginAttempt(state, key);
+    saveDaily(state);
+    const run = createRun(key);
+    game.dailyCoinRoom0 = coinRoom(state, key, S.level);
+    game.startDaily(startSquad(), S.up, run, attempt.practice);
+  } else if (mode === 'endless') { endlessDay(); game.endlessRoom0 = endlessRoom(); game.startEndless(startSquad(), S.up); }
   else game.start(S.level, startSquad(), S.up);
   game.runT0 = game.t; gameplay(true);
 }
@@ -154,6 +178,7 @@ function refresh() {
   if (typeof meta !== 'undefined') $('#passDot').style.display = meta.claimable() ? 'block' : 'none';
   const icon = $('#btnSound'); if (icon) icon.textContent = S.sound === false ? '🔇' : '🔊';
   { const e = endlessDay();   const eb = $('#endlessBest'); if (eb) eb.textContent = e.best ? `Best: wave ${e.best} · ${fmtDist(e.bestDist)}` : 'Waves never stop. How far can you get?'; }
+  paintDailyCard();
   syncChallengeButtons();
   $('#shopCoins').textContent = fmt(S.coins);
   const list = $('#upList'); list.innerHTML = '';
@@ -198,7 +223,32 @@ function renderChannel() {
 renderMore();
 renderChannel();
 
+function hideDailyEnd() {
+  const modeEl = $('#resMode'); if (modeEl) { modeEl.hidden = true; modeEl.textContent = ''; modeEl.className = 'resmode'; }
+  const rank = $('#resRank'); if (rank) { rank.hidden = true; rank.textContent = ''; }
+  const board = $('#resBoard'); if (board) { board.hidden = true; board.replaceChildren(); }
+  const cap = $('#resScore span'); if (cap) cap.textContent = 'SCORE';
+}
+function paintDailyCard() {
+  const title = $('#dailyRunTitle'), sub = $('#dailyRunSub');
+  if (!title || !sub) return;
+  const key = londonKey();
+  const plan = planFor(key);
+  const state = loadDaily();
+  const played = !!(state.days[key] && state.days[key].used);
+  const streak = currentStreak(state, key);
+  title.textContent = `Daily #${plan.number}`;
+  const bits = [plan.modifier.name];
+  if (streak) bits.push(`streak ${streak}`);
+  if (state.trim) bits.push('squad trim');
+  bits.push(played ? 'practice open' : 'one scored run');
+  sub.textContent = bits.join(' · ');
+  const btn = $('#btnDailyRun');
+  if (btn) btn.title = plan.modifier.blurb;
+}
 function showResult(r) {
+  hideDailyEnd();
+  if (r.daily) return showDailyResult(r);
   if (r.endless) return showEndlessResult(r);
   S.runs++; gameplay(false); lastWin = r.win;
   const box = $('#result');
@@ -270,6 +320,133 @@ function showEndlessResult(r) {
   offerChallenge(shownE.score, shownE.best);
   show('result');
   if (AUTOPLAY) setTimeout(() => $('#btnNext').click(), 2500);
+}
+
+function rowEl(rank, name, avatar, score, me) {
+  const row = document.createElement('div');
+  row.className = 'lbr' + (me ? ' me' : '');
+  const rk = document.createElement('span'); rk.className = 'rk'; rk.textContent = rank ? String(rank) : '·';
+  const nm = document.createElement('span'); nm.className = 'nm';
+  const who = document.createElement('span'); who.textContent = (avatar ? avatar + ' ' : '') + (name || 'Player');
+  nm.appendChild(who);
+  const sc = document.createElement('b'); sc.textContent = fmtScore(score);
+  row.append(rk, nm, sc);
+  return row;
+}
+async function paintDailyBoard(key, youScore, postedRank) {
+  const board = $('#resBoard'), rankEl = $('#resRank');
+  if (!board) return;
+  board.hidden = false;
+  board.replaceChildren();
+  const head = document.createElement('p'); head.className = 'note'; head.textContent = `Daily board · ${key}`;
+  board.appendChild(head);
+  const data = await fetchScores('day', 10, key);
+  const p = ensureNickname();
+  const mineName = nicknameOf(p);
+  if (!data) {
+    const note = document.createElement('p'); note.className = 'note';
+    note.textContent = 'Daily board is offline. Your score is saved on this device.';
+    board.appendChild(note);
+    if (youScore > 0) board.appendChild(rowEl(postedRank, mineName, p.avatar, youScore, true));
+    if (rankEl) {
+      rankEl.hidden = false;
+      rankEl.textContent = postedRank ? `Daily rank #${postedRank}` : 'Daily rank unavailable';
+    }
+    return;
+  }
+  const entries = data.entries.slice(0, 10);
+  if (!entries.length) {
+    const empty = document.createElement('p'); empty.className = 'note';
+    empty.textContent = 'No daily scores yet. A scored run can be first.';
+    board.appendChild(empty);
+  }
+  let seen = false;
+  entries.forEach((e, i) => {
+    if (!e || typeof e !== 'object') return;
+    const me = e.nickname === mineName;
+    if (me) seen = true;
+    board.appendChild(rowEl(i + 1, e.nickname || 'Player', e.avatar || '', e.score, me));
+  });
+  let rank = postedRank || null;
+  if (!rank && seen) {
+    const i = entries.findIndex(e => e && e.nickname === mineName);
+    if (i >= 0) rank = i + 1;
+  }
+  if (youScore > 0 && !seen) board.appendChild(rowEl(rank, mineName, p.avatar, youScore, true));
+  if (rankEl) {
+    rankEl.hidden = false;
+    rankEl.textContent = rank ? `Daily rank #${rank}` : (youScore > 0 ? 'Outside the top 10' : 'Daily rank unavailable');
+  }
+}
+async function showDailyResult(r, opt = {}) {
+  const preview = !!(opt && opt.preview);
+  if (!preview) { S.runs++; gameplay(false); lastWin = false; }
+  const key = r.date || londonKey();
+  const state = loadDaily();
+  const practice = !!r.practice;
+  let earned = 0;
+  if (!preview) {
+    const room = game.dailyCoinRoom0 || 0;
+    const total = Math.min(Math.floor(r.coins), room);
+    earned = Math.max(0, total - (game.banked || 0));
+    game.banked = (game.banked || 0) + earned;
+    noteCoins(state, key, earned);
+    if (!practice) {
+      const score = scoreOf(Object.assign({ endless: true }, r));
+      const done = commitScored(state, key, { score, wave: r.wave, dist: r.dist });
+      if (done.trim) game.squadTrim = true;
+      r._score = score;
+      r._committed = done.ok;
+    }
+    S.coins += earned;
+    saveDaily(state);
+    persist();
+    refresh();
+  }
+  const plan = planFor(key);
+  const score = preview ? (r.score | 0) : (practice ? (state.days[key] && state.days[key].score) || 0 : (r._score || scoreOf(Object.assign({ endless: true }, r))));
+  $('#resTitle').textContent = `Daily #${plan.number}`;
+  $('#resTitle').className = practice ? 'lose' : 'win';
+  $('#resSub').textContent = `${plan.modifier.name} · wave ${r.wave} · ${fmtDist(r.dist)} · ${r.kills} zombies`;
+  const modeEl = $('#resMode');
+  if (modeEl) {
+    modeEl.hidden = false;
+    modeEl.className = 'resmode ' + (practice ? 'practice' : 'scored');
+    modeEl.textContent = practice ? 'PRACTICE - not scored' : 'SCORED';
+  }
+  $('#resCoins').textContent = '+' + fmt(preview ? (r.coins || 0) : (game.banked || earned));
+  const n = $('#resScoreN'); if (n) n.textContent = fmtScore(practice ? scoreOf(Object.assign({ endless: true }, r)) : score);
+  const cap = $('#resScore span'); if (cap) cap.textContent = practice ? 'THIS RUN' : 'SCORE';
+  const rb = $('#resBest'); rb.style.display = '';
+  const day = state.days[key];
+  rb.textContent = practice
+    ? 'PRACTICE - not scored'
+    : (day && day.scored ? `Scored · wave ${day.wave} · ${fmtDist(day.dist)}` : 'Scored');
+  const block = $('#resScore'); if (block) block.classList.toggle('fresh', !practice);
+  const adBtn = $('#btnDouble'), revBtn = $('#btnRevive');
+  adBtn.style.display = !preview && adsOn() && earned > 0 ? '' : 'none';
+  let doubled = false;
+  adBtn.onclick = async () => { adBtn.disabled = true; const ok = await Ads.showRewarded(); adBtn.disabled = false; if (ok && !doubled) { doubled = true; S.coins += earned; persist(); refresh(); SFX.coin(); toast(`Doubled! +${fmt(earned * 2)} coins`); adBtn.style.display = 'none'; $('#resCoins').textContent = '+' + fmt((game.banked || 0) + earned); } else if (!ok) toast('No ad available right now'); };
+  const offerRevive = !preview && !practice && !revived && adsOn() && (!IS_PORTAL || performance.now() - lastReviveOffer > 180000);
+  if (offerRevive && IS_PORTAL) lastReviveOffer = performance.now();
+  revBtn.style.display = offerRevive ? '' : 'none';
+  revBtn.onclick = async () => { revBtn.disabled = true; const ok = await Ads.showRewarded(); revBtn.disabled = false; if (ok) { revived = true; show('hud'); game.revive(); gameplay(true); } else toast('No ad available right now'); };
+  $('#btnNext').textContent = practice ? 'PRACTICE AGAIN' : 'PRACTICE RUN';
+  $('#btnNext').onclick = () => play('daily');
+  $('#btnMenu').onclick = () => { refresh(); show('menu'); };
+  const ranksE = $('#btnResRanks'); if (ranksE) ranksE.onclick = () => openBoard();
+  const shownScore = practice ? 0 : score;
+  if (!preview && !practice && shownScore > 0) {
+    const runMs = Math.max(0, Math.round((game.t - (game.runT0 || game.t)) * 1000));
+    submitScore({ score: shownScore, runMs, period: 'day', date: key }).then(res => {
+      paintDailyBoard(key, shownScore, res && res.rank);
+    }).catch(() => paintDailyBoard(key, shownScore, null));
+  } else {
+    const you = practice ? ((day && day.scored && day.score) || 0) : shownScore;
+    paintDailyBoard(key, you, null);
+  }
+  const share = $('#btnShareScore'); if (share) share.style.display = 'none';
+  show('result');
 }
 
 Game.prototype.revive = function () {
@@ -582,6 +759,8 @@ $('#btnPass').onclick = () => meta.open('pass');
 $('#btnRanks').onclick = () => openBoard();
 $('#btnPlay').onclick = () => play();
 $('#btnEndless').onclick = () => play('endless');
+const dailyRunBtn = $('#btnDailyRun');
+if (dailyRunBtn) dailyRunBtn.onclick = () => play('daily');
 $('#btnShop').onclick = () => { refresh(); $('#shop').classList.add('on'); };
 $('#btnDaily').onclick = openDaily;
 $('#btnInvite').onclick = () => { if (ARCADE) return; openInvite(); };
@@ -605,7 +784,22 @@ if (seasonBtn) { seasonBtn.style.display = inTelegram && CFG.LEADERBOARDS ? '' :
 $('#btnPause').onclick = e => { e.stopPropagation(); setPause(true); };
 $('#btnResume').onclick = () => setPause(false);
 $('#btnPauseSettings').onclick = () => openSettings();
-$('#btnPauseMenu').onclick = () => { game.steer = 0; game.state = 'idle'; $('#pauseOv').classList.remove('on'); gameplay(false); refresh(); show('menu'); };
+  $('#btnPauseMenu').onclick = () => {
+    game.steer = 0;
+    const quitDaily = game.dailyPlan && !game.dailyPractice && !game.over && (game.state === 'play' || game.state === 'paused');
+    $('#pauseOv').classList.remove('on');
+    if (quitDaily) {
+      game.state = 'idle';
+      showDailyResult({
+        win: false, endless: true, daily: true, practice: false,
+        wave: game.wave, dist: game.dist, L: game.L, coins: Math.floor(game.coins),
+        kills: game.kills, peak: game.peakSquad, date: game.dailyPlan.key,
+        modifier: game.dailyPlan.modifier.name, dailyNumber: game.dailyPlan.number,
+      });
+      return;
+    }
+    game.state = 'idle'; gameplay(false); refresh(); show('menu');
+  };
 $('#pauseOv').addEventListener('pointerdown', e => { if (e.target === $('#pauseOv')) setPause(false); });
 bindPad($('#padL'), -1); bindPad($('#padR'), 1);
 window.addEventListener('keydown', e => {
@@ -641,9 +835,24 @@ loadAssets(p => {
   const wait = 380 - (performance.now() - loadT0);
   if (wait > 0) await new Promise(r => setTimeout(r, wait));
   game.bg = null; meta.reapply(); show('menu'); loadingDone();
-  if (AUTOPLAY) setTimeout(play, 400);
+  const shot = DEVOK ? new URLSearchParams(location.search).get('shot') : '';
+  if (AUTOPLAY && !shot) setTimeout(play, 400);
+  if (shot === 'run' || shot === 'practice-run') setTimeout(() => play('daily'), 400);
+  if (shot === 'scored' || shot === 'practice' || shot === 'board') setTimeout(() => previewDailyEnd(shot), 250);
 });
+function previewDailyEnd(kind) {
+  const key = londonKey();
+  const plan = planFor(key);
+  const practice = kind === 'practice';
+  showDailyResult({
+    win: false, endless: true, daily: true, practice,
+    wave: 7, dist: 4280, coins: 36, kills: 84, peak: 14,
+    date: key, modifier: plan.modifier.name, dailyNumber: plan.number,
+    score: 70428,
+  }, { preview: true });
+}
 if (DEVOK) {
   window.__board = { detectPlatform, isArcadeContext, scoreOf, loadProfile, submitScore, notifyParent, fetchScores, parseWords, fmtScore };
   window.__challenge = { parseChallengeParam, challengeText, isListNickname, drawScoreCard, bannerText };
+  window.__daily = { londonKey, planFor, firstSpawns, loadDaily, previewDailyEnd };
 }

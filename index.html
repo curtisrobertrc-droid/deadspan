@@ -14,7 +14,7 @@
 <link rel="preload" as="image" href="assets/img/bg.webp?v3" type="image/webp">
 <link rel="preload" as="font" type="font/woff2" href="assets/fonts/RussoOne-Regular.woff2" crossorigin>
 <link rel="preload" as="font" type="font/woff2" href="assets/fonts/Outfit-700.woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v15">
+<link rel="stylesheet" href="style.css?v16">
 </head>
 <body>
 <div id="wrap"><canvas id="cv"></canvas></div>
@@ -32,6 +32,7 @@
   <div class="lvl">LEVEL <b id="menuLevel">1</b><small id="menuBoss"></small></div>
   <div id="challengeBanner" class="chbanner" hidden role="status"><span id="challengeBannerText"></span></div>
   <button id="btnPlay" class="big">PLAY ▶</button>
+  <button id="btnDailyRun" class="dailyrun" type="button"><b id="dailyRunTitle">Daily #1</b><small id="dailyRunSub">One scored run</small></button>
   <button id="btnEndless" class="endless"><b>∞ ENDLESS</b><small id="endlessBest">Waves never stop. How far can you get?</small></button>
   <div class="row">
     <button id="btnShop">🛠 Upgrades</button>
@@ -53,6 +54,8 @@
   <div class="hbar"><span id="hudLevel" class="pill lvlpill">LEVEL 1</span><button id="btnPause" class="hudbtn" type="button" aria-label="Pause">❚❚</button><span class="pill coinpill"><img src="assets/img/coin.webp" alt="" onerror="this.outerHTML='🪙'"> <b id="hudCoins">0</b></span></div>
   <div class="prog"><div id="hudBar"></div></div>
   <div id="hudWeapon">Rifle</div>
+  <div id="hudMod" class="pill hudmod" hidden></div>
+  <div id="hudPractice" class="practicetag" hidden>PRACTICE - not scored</div>
   <div id="bossBar" hidden><b>BRIDGE BOSS</b><div><i id="bossBarFill"></i></div></div>
   <div id="touchPads">
     <button id="padL" class="pad" type="button" aria-label="Steer left">◀</button>
@@ -64,7 +67,10 @@
   <div class="card">
     <h1 id="resTitle">CLEARED!</h1>
     <p id="resSub"></p>
+    <p id="resMode" class="resmode" hidden></p>
     <div id="resScore" class="scoreblock"><span>SCORE</span><b id="resScoreN">0</b><small id="resBest"></small></div>
+    <p id="resRank" class="resrank" hidden></p>
+    <div id="resBoard" class="lb" hidden></div>
     <div class="coins">🪙 <b id="resCoins">+0</b></div>
     <button id="btnNext" class="big">PLAY AGAIN</button>
     <div class="row resrow">
@@ -152,6 +158,6 @@
 </div></div>
 
 <div id="toast"></div>
-<script type="module" src="js/main.js?v18"></script>
+<script type="module" src="js/main.js?v19"></script>
 </body>
 </html>

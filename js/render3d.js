@@ -4,8 +4,9 @@
 // Full 3D is used instead of a 2.5D trick: a perspective camera, real depth, lights and
 // shadows stay under a few dozen draw calls via instancing, with low/medium/high tiers.
 import * as THREE from '../vendor/three.module.js?v1';
-import { setMood, SFX } from './audio.js?v4';
-import { loadCast } from './actors.js?v1';
+import { setMood, SFX } from './audio.js?v5';
+import { loadCast } from './actors.js?v2';
+import { runRandom } from './daily.js?v1';
 
 const ROAD_L = 48, ROAD_R = 352, ROAD_C = 200;
 const SCALE = 0.03;
@@ -736,7 +737,11 @@ class World3D {
     sky.uTime.value = this.time; sky.uStars.value = b.stars; sky.uFlash.value = this.lightning || 0;
     const w = this.water.material.uniforms;
     w.uTime.value = this.reduce ? 0 : this.time; w.uDeep.value.set(b.water); w.uShallow.value.set(b.waterSh); w.uFog.value.set(b.fog);
-    if (b.lightning && !this.reduce && Math.random() < 0.016) this.lightning = 1;
+    if (game.dailyPlan && game.dailyPlan.modifier.id === 'fog') {
+      this.scene.fog.density = b.fogD * 2.2;
+      this.sun.intensity *= 0.72;
+    }
+    if (b.lightning && !this.reduce && runRandom() < 0.016) this.lightning = 1;
     this.lightning = Math.max(0, (this.lightning || 0) - 0.016 * 4);
     const drift = this.drift.material.uniforms;
     drift.uTime.value = this.time;
@@ -890,6 +895,7 @@ class World3D {
         const role = roles[(wname === 'Shotgun' ? 2 : wname === 'Railgun' ? 1 : i) % 4];
         const sc = 0.92 + (i % 5) * 0.03;
         const vest = uniform.clone();
+        if (game.squadTrim) vest.set('#ffd24a');
         if (i % 4 === 1) vest.multiplyScalar(0.78);
         if (i % 4 === 2) vest.offsetHSL(0.02, 0.05, 0);
         if (i % 4 === 3) vest.lerp(_white, 0.28);
@@ -910,6 +916,7 @@ class World3D {
       const rr = Math.max(0.8, (game.squadR ? game.squadR() : 20) * SCALE * spreadK);
       this.ring.position.x = px; this.ring.position.z = 0.2;
       this.ring.scale.set(rr * 2.4, rr * 2.4, 1);
+      this.ringMat.color.set(game.squadTrim ? '#ffcc4d' : '#ffffff');
       this.ring.visible = true;
     } else this.ring.visible = false;
 
@@ -1256,9 +1263,9 @@ class World3D {
   burst(x, y, z, color, n, speed) {
     const cap = this.tierName === 'low' ? 80 : 200;
     for (let i = 0; i < n && this.air.length < cap; i++) {
-      const a = Math.random() * 6.28;
-      const s = speed * (0.3 + Math.random());
-      this.air.push({ x, y, z, vx: Math.cos(a) * s, vy: 1 + Math.random() * speed, vz: Math.sin(a) * s, life: 0.28 + Math.random() * 0.35, t: 0, color });
+      const a = runRandom() * 6.28;
+      const s = speed * (0.3 + runRandom());
+      this.air.push({ x, y, z, vx: Math.cos(a) * s, vy: 1 + runRandom() * speed, vz: Math.sin(a) * s, life: 0.28 + runRandom() * 0.35, t: 0, color });
     }
   }
 
@@ -1294,8 +1301,8 @@ class World3D {
     this.camera.position.copy(this.curPos);
     const sh = (game.shake || 0) * (this.reduce ? 0.004 : 0.014);
     if (sh > 0.001) {
-      this.camera.position.x += (Math.random() - 0.5) * sh;
-      this.camera.position.y += (Math.random() - 0.5) * sh * 0.65;
+      this.camera.position.x += (runRandom() - 0.5) * sh;
+      this.camera.position.y += (runRandom() - 0.5) * sh * 0.65;
     }
     this.camera.lookAt(this.curLook);
     const steer = ((game.targetX || game.px) - game.px) / 160;

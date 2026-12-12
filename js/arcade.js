@@ -212,20 +212,25 @@ export function detectPlatform(env) {
   return 'web';
 }
 
-export async function fetchScores(period, limit = 20) {
-  const per = period === 'all' ? 'all' : 'week';
+export async function fetchScores(period, limit = 20, date) {
+  const per = period === 'all' ? 'all' : period === 'day' ? 'day' : 'week';
   const cap = Math.min(50, Math.max(1, limit | 0));
+  let path = `/api/scores?game=deadspan&period=${per}&limit=${cap}`;
+  if (per === 'day') {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date || ''))) return null;
+    path += `&date=${date}`;
+  }
   try {
-    const r = await fetchTimeout(api(`/api/scores?game=deadspan&period=${per}&limit=${cap}`), {}, 4000);
+    const r = await fetchTimeout(api(path), {}, 4000);
     if (!r || !r.ok) return null;
     const data = await readJson(r);
     if (!data || !Array.isArray(data.entries)) return null;
-    return { entries: data.entries.slice(0, cap), weekKey: data.weekKey || '' };
+    return { entries: data.entries.slice(0, cap), weekKey: data.weekKey || '', period: data.period || per, date: data.date || '' };
   } catch (e) { return null; }
 }
 
 // Fire once. No retry queue — a dead network must not affect the next run.
-export async function submitScore({ score, runMs }) {
+export async function submitScore({ score, runMs, period, date }) {
   const s = Math.round(Number(score));
   if (!Number.isFinite(s) || s <= 0) return { ok: false, reason: 'score' };
   const p = ensureNickname();
@@ -239,6 +244,10 @@ export async function submitScore({ score, runMs }) {
     runMs: Math.max(0, Math.round(Number(runMs) || 0)),
   };
   if (p.avatar) body.avatar = p.avatar;
+  if (period === 'day' && /^\d{4}-\d{2}-\d{2}$/.test(String(date || ''))) {
+    body.period = 'day';
+    body.date = String(date);
+  }
   try {
     const r = await fetchTimeout(api('/api/scores'), {
       method: 'POST',
