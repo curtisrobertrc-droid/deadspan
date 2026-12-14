@@ -25,7 +25,7 @@ export const CFG = {
   ],
 };
 // Shared cross-platform leaderboard. Every build talks to this one base URL.
-export const ARCADE_API = 'https://deadspan-arcade.netlify.app';
+export const ARCADE_API = 'https://deadspan-arcade.curtis-robert-rc.workers.dev';
 // Dev helpers: ?devads=1 simulates a rewarded ad in a normal browser; ?bot=1 autoplays (for clips/screenshots).
 export const QS = new URLSearchParams(location.search);
 export const DEVOK = !window.PORTAL || QS.get('qa') === '1'; // dev helpers are stripped from portal builds
