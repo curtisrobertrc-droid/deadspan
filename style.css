@@ -270,3 +270,25 @@ body.portal #btnShareScore,body.portal #btnChallenge,body.portal #btnPauseChalle
 @media (max-height:730px){.chbanner{font-size:13px;padding:6px 10px}}
 #settings.modal,#board.modal{z-index:60}
 #loading{z-index:6}
+button.howplay{width:min(360px,100%);font-size:15px;padding:10px 14px;background:linear-gradient(#3a4d78,#26365a);border-color:#e0a800}
+#coach{position:fixed;inset:0;z-index:8;pointer-events:none}
+#coach[hidden],#coachCard[hidden],#coachAim[hidden]{display:none !important}
+#coach.block{pointer-events:auto;background:rgba(6,10,18,.55)}
+#coachFx{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.coachcard,.coachaim{pointer-events:auto;display:flex;align-items:center;gap:10px;background:linear-gradient(#2b3c60,#18223a);border:3px solid #ffd36b;border-radius:18px;box-shadow:inset 0 2px 0 rgba(255,255,255,.16),0 6px 0 #0a0f18,0 14px 28px rgba(0,0,0,.45);animation:coachIn .28s ease-out}
+.coachcard{position:absolute;left:0;right:0;width:min(400px,calc(100% - 24px));margin-inline:auto;top:112px;padding:10px 10px 10px 14px}
+.coachcopy{flex:1;min-width:0;text-align:left}
+.coachcopy b,.coachaim b{display:block;font-family:"Russo One",Impact,sans-serif;font-weight:400;font-size:18px;letter-spacing:.2px;line-height:1.15;text-shadow:0 2px 0 #0a0f18}
+.coachcopy p{margin:3px 0 0;font-size:14px;font-weight:800;line-height:1.3;color:#f4f7fb}
+.coachaim{position:absolute;max-width:min(300px,calc(100vw - 20px));padding:8px 8px 8px 12px;z-index:2}
+.coachaim b{font-size:16px}
+#coachSkip,#coachSkip2{flex:none;min-width:72px;min-height:44px;padding:8px 12px;font-size:15px;background:linear-gradient(#4a5a80,#2c3756)}
+@media (max-height:730px){
+  button.howplay{padding:8px 12px;font-size:14px}
+  .coachcopy b{font-size:16px}
+  .coachcopy p{font-size:13px}
+}
+@media (prefers-reduced-motion:reduce){
+  .coachcard,.coachaim{animation:none}
+}
+@keyframes coachIn{from{transform:translateY(8px);opacity:0}}

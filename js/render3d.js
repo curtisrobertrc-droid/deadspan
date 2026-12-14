@@ -1373,6 +1373,21 @@ class World3D {
     }
   }
 
+  // CSS pixel on the canvas. Points in front of the camera have negative view-space z.
+  projectPoint(x, y, z) {
+    if (!this._proj) this._proj = new THREE.Vector3();
+    this.camera.updateMatrixWorld();
+    const e = this.camera.matrixWorldInverse.elements;
+    const cz = e[2] * x + e[6] * y + e[10] * z + e[14];
+    const v = this._proj.set(x, y, z).project(this.camera);
+    const rect = this.canvas.getBoundingClientRect();
+    return {
+      x: rect.left + (v.x * 0.5 + 0.5) * rect.width,
+      y: rect.top + (-v.y * 0.5 + 0.5) * rect.height,
+      behind: cz >= -0.2,
+    };
+  }
+
   draw(game) {
     try { this.frame(game); }
     catch (e) { this.errN = (this.errN || 0) + 1; if (this.errN <= 4) console.error(e); }
