@@ -62,7 +62,7 @@ async function arm(page, hooks) {
       if (req.method() === 'OPTIONS') return req.respond({ status: 204, headers: cors });
       if (url.includes('telegram.org')) return respond(200, 'application/javascript', '/* telegram mocked */');
       if (url.includes('adsgram') || url.includes('sad.adsgram.ai')) return req.abort();
-      if (url.includes('deadspan-arcade.netlify.app')) {
+      if (url.includes('deadspan-arcade.curtis-robert-rc.workers.dev')) {
         if (url.includes('nickname-words')) return respond(200, 'application/json', JSON.stringify(words));
         if (req.method() === 'POST') return respond(200, 'application/json', JSON.stringify({ ok: true, rank: 2 }));
         return respond(200, 'application/json', JSON.stringify({ game: 'deadspan', period: 'week', weekKey: '2026-W50', entries }));
