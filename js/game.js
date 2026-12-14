@@ -4,8 +4,9 @@ import { AUTOPLAY } from './config.js';
 import { IMG, BG, pick } from './assets.js?v8';
 import { haptic as haptic0 } from './platform.js';
 import { SFX as SFX0 } from './audio.js?v5';
-import { createWorld } from './render3d.js?v3';
+import { createWorld } from './render3d.js?v4';
 import { runRandom, setRunRng, setAudioRng } from './daily.js?v1';
+import { applyCoachGates } from './coach.js?v1';
 // SIM: silent fast-forward used by the fairness check (no sound, haptics or end-of-run callbacks)
 let SIM = false; const NOOP = () => {};
 const SFX = new Proxy(SFX0, { get: (o, k) => SIM ? NOOP : o[k] });
@@ -98,6 +99,7 @@ export class Game {
     if (!this.view) buildSprites();
     this.H = 720; this.state = 'idle'; this.t = 0; this.shake = 0; this.hitStop = 0; this.flashA = 0; this.flashC = '#fff'; this.steer = 0;
     this.targetX = ROAD_C; this.px = ROAD_C;
+    this.coachRun = false; this.coachPace = 1; this.coachEase = false;
     this.parts = []; this.pops = []; this.bullets = []; this.ghosts = []; this.cfly = []; this.dl = []; this.muz = 0; this.fps = 60; this.frames = 0; this.fpsT0 = performance.now(); this.shx = this.shy = 0;
     this.resize(); window.addEventListener('resize', () => this.resize());
     this.bindInput();
@@ -201,6 +203,7 @@ export class Game {
   // Waves never stop. Difficulty is "effective level" Le = 1 + 0.6 per wave (wave 10 ~ level 7, wave 30 ~ level 19,
   // wave 50 ~ level 31) and the squad is capped at 150, so the first waves play like level 1 and it climbs steadily until the squad falls.
   startEndless(startSquad, up, seed = (Math.random() * 1e9) | 0) {
+    this.coachRun = false; this.coachPace = 1; this.coachEase = false;
     setRunRng(null); setAudioRng(null);
     this.dailyRun = null; this.dailyPlan = null; this.dailyPractice = false;
     this.setupLevel(1, startSquad, up, {}); this.items.length = 0; this.waveQ.length = 0;
@@ -210,6 +213,7 @@ export class Game {
   }
   // Daily is endless with a date seed. The road comes from js/daily.js; juice uses a second stream.
   startDaily(startSquad, up, run, practice) {
+    this.coachRun = false; this.coachPace = 1; this.coachEase = false;
     setRunRng(run.vfx); setAudioRng(run.audio);
     this.setupLevel(1, startSquad, up, {}); this.items.length = 0; this.waveQ.length = 0; this.boss = null;
     this.endless = true; this.dailyRun = run; this.dailyPlan = run.plan; this.dailyPractice = !!practice;
@@ -257,7 +261,11 @@ export class Game {
   start(L, startSquad, up) {
     setRunRng(null); setAudioRng(null);
     this.dailyRun = null; this.dailyPlan = null; this.dailyPractice = false;
-    this.setupLevel(L, startSquad, up, this.fairScale(L, startSquad, up)); this.state = 'play';
+    const ease = !!this.coachEase;
+    this.coachEase = false; this.coachRun = false; this.coachPace = 1;
+    this.setupLevel(L, startSquad, up, this.fairScale(L, startSquad, up));
+    if (ease) applyCoachGates(this.items);
+    this.state = 'play';
   }
   // Fairness check: fast-forward the whole level with a weaker-than-real player (best gate choice, 62% damage).
   // If that player dies, soften the crowd that killed it and try again, so an opening is never impossible for the squad you have.
@@ -393,6 +401,8 @@ export class Game {
     // scroll; stop before boss
     let speed = 125 + Math.min(this.L, 20) * 2;
     if (this.dailyPlan && this.dailyPlan.modifier.id === 'fast') speed *= 1.34;
+    // Opening pace for the first-run coach only. Daily and challenge never set coachRun.
+    if (!SIM && this.coachRun && this.coachPace > 0 && this.coachPace < 1) speed *= this.coachPace;
     if (this.boss) { const bossY = this.sy(this.boss.at); if (bossY > -130) this.boss.active = true; if (bossY > 120) speed = 0; }
     // waves: a wave is cleared when every zombie in it is gone
     while (this.waveQ.length && this.waveQ[0].n <= 0) { this.waveQ.shift(); this.wave++;

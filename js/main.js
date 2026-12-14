@@ -5,7 +5,8 @@ import { Ads } from './ads.js';
 import { Payments } from './payments.js';
 import { setSound, setAdMute, setSfxVolume, setMusicVolume, unlockAudio, startMusic, SFX } from './audio.js?v5';
 onAdMute(setAdMute);
-import { Game, fmt, levelInfo, ENDLESS } from './game.js?v14';
+import { Game, fmt, levelInfo, ENDLESS } from './game.js?v15';
+import { createCoach, readSeen, shouldShowCoach } from './coach.js?v1';
 import { isArcadeContext, detectPlatform, loadWordBank, loadProfile, saveProfile, currentWords, ensureNickname, nicknameOf, AVATARS, scoreOf, fmtScore, recordLocal, fetchScores, submitScore, notifyParent, isoWeek, parseWords } from './arcade.js?v3';
 import { londonKey, planFor, createRun, firstSpawns, loadDaily, saveDaily, beginAttempt, commitScored, currentStreak, coinRoom, noteCoins } from './daily.js?v1';
 import { clampScore, challengeText, parseChallengeParam, isListNickname, uniqueNicknameForScore, bannerText, rankOnBoard, drawScoreCard, scoreCardFile, channelHref } from './challenge.js?v1';
@@ -58,6 +59,7 @@ let mode = 'campaign';
 
 const game = new Game($('#cv'), {
   onTick: g => {
+    coach.tick(g);
     const bb = $('#bossBar');
     if (bb) {
       const on = g.boss && g.boss.active && !g.boss.dead;
@@ -89,6 +91,8 @@ const game = new Game($('#cv'), {
   onEnd: res => showResult(res),
 });
 if (DEVOK) window.__game = game; // for automated screenshot tests
+const coach = createCoach(() => game);
+let coachReplay = false;
 {
   const g = new URLSearchParams(location.search).get('gfx');
   if (g === 'low' || g === 'medium' || g === 'high' || g === 'auto') S.gfx = g;
@@ -120,11 +124,15 @@ applyTrim();
 async function play(m) {
   const daily = m === 'daily';
   mode = daily ? 'daily' : m === 'endless' ? 'endless' : 'campaign';
+  const replay = coachReplay;
+  coachReplay = false;
+  const showCoach = shouldShowCoach({ seen: readSeen(), mode, challenge: !!challenge, replay });
   unlockAudio(); startMusic(); haptic('medium'); revived = false;
   if (IS_PORTAL) await PortalAds.beforePlay({ afterWin: lastWin });
   show('hud'); $('#hudWeapon').textContent = 'Rifle';
   game.banked = 0;
   applyTrim();
+  game.coachRun = false; game.coachPace = 1; game.coachEase = false;
   if (daily) {
     const key = londonKey();
     const state = loadDaily();
@@ -134,14 +142,27 @@ async function play(m) {
     game.dailyCoinRoom0 = coinRoom(state, key, S.level);
     game.startDaily(startSquad(), S.up, run, attempt.practice);
   } else if (mode === 'endless') { endlessDay(); game.endlessRoom0 = endlessRoom(); game.startEndless(startSquad(), S.up); }
-  else game.start(S.level, startSquad(), S.up);
-  game.runT0 = game.t; gameplay(true);
+  else { game.coachEase = showCoach; game.start(S.level, startSquad(), S.up); }
+  game.runT0 = game.t;
+  if (showCoach) coach.begin();
+  else coach.dismiss();
+  gameplay(true);
 }
 
 function show(id) {
   for (const el of document.querySelectorAll('.screen')) el.classList.toggle('on', el.id === id);
   document.body.classList.toggle('playing', id === 'hud');
-  if (id !== 'hud') { const po = $('#pauseOv'); if (po) po.classList.remove('on'); game.steer = 0; }
+  if (id !== 'hud') { const po = $('#pauseOv'); if (po) po.classList.remove('on'); game.steer = 0; coach.dismiss(); }
+}
+function replayCoach() {
+  const settings = $('#settings'); if (settings) settings.classList.remove('on');
+  if ($('#hud').classList.contains('on') && (game.state === 'play' || game.state === 'paused')) {
+    toast('How to play is on the menu.');
+    return;
+  }
+  if (challenge) { coach.preview(); return; }
+  coachReplay = true;
+  play();
 }
 function presentScore(r) {
   const score = scoreOf(r);
@@ -773,6 +794,8 @@ if (scoreShare) scoreShare.onclick = () => { if (challengeOffer) doChallenge(cha
 $('#btnShareInvite').onclick = () => doShare(`I'm holding the bridge in Deadspan. Bet you can't beat level ${S.best || S.level}! 🧟`);
 $('#btnCopyInvite').onclick = async () => { const r = await copyInvite(CFG.BOT_USERNAME, `I'm holding the bridge in Deadspan. Bet you can't beat my score! 🧟`); toast(r.ok ? 'Link copied — send it to a friend!' : 'Could not copy the link'); };
 $('#btnSound').onclick = () => openSettings();
+const howBtn = $('#btnHow'); if (howBtn) howBtn.onclick = () => replayCoach();
+const howSet = $('#btnHowSettings'); if (howSet) howSet.onclick = () => replayCoach();
 $('#btnMute').onclick = () => { S.sound = !S.sound; applyAudio(); persist(); if (S.sound !== false) { unlockAudio(); startMusic(); } };
 $('#sfxVol').oninput = () => { S.sfx = +$('#sfxVol').value; if ((S.sfx > 0 || (S.music ?? 0) > 0) && S.sound === false) S.sound = true; applyAudio(); persist(); };
 $('#musVol').oninput = () => { S.music = +$('#musVol').value; if ((S.music > 0 || (S.sfx ?? 0) > 0) && S.sound === false) S.sound = true; applyAudio(); persist(); };

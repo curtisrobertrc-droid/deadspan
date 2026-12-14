@@ -14,7 +14,7 @@
 <link rel="preload" as="image" href="assets/img/bg.webp?v3" type="image/webp">
 <link rel="preload" as="font" type="font/woff2" href="assets/fonts/RussoOne-Regular.woff2" crossorigin>
 <link rel="preload" as="font" type="font/woff2" href="assets/fonts/Outfit-700.woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v16">
+<link rel="stylesheet" href="style.css?v17">
 </head>
 <body>
 <div id="wrap"><canvas id="cv"></canvas></div>
@@ -44,6 +44,7 @@
     <button id="btnPass">🎖 Pass<i id="passDot"></i></button>
     <button id="btnRanks">🏆 Ranks</button>
   </div>
+  <button id="btnHow" class="howplay" type="button">How to play</button>
   <button id="btnChallenge" class="challenge mini" type="button" hidden>Challenge a friend</button>
   <div class="how">Drag to move · Your squad fires automatically · Pick the best gate</div>
   <div id="moreGames"></div>
@@ -134,6 +135,7 @@
     </div>
     <small id="gfxNote"></small>
   </div>
+  <button id="btnHowSettings" type="button">How to play</button>
   <button id="btnMute" class="big" type="button">MUTE</button>
   <button class="ghost" type="button" data-close>Close</button>
 </div></div>
@@ -157,7 +159,21 @@
   <button class="ghost" type="button" data-close>Close</button>
 </div></div>
 
+<div id="coach" hidden>
+  <canvas id="coachFx" aria-hidden="true"></canvas>
+  <div id="coachAim" class="coachaim" hidden>
+    <b id="coachAimText">Pick the bigger gate</b>
+    <button id="coachSkip2" type="button">Skip</button>
+  </div>
+  <div class="coachcard" id="coachCard">
+    <div class="coachcopy">
+      <b id="coachTitle">Drag to steer</b>
+      <p id="coachBody">Slide left or right. Your squad follows and fires on its own.</p>
+    </div>
+    <button id="coachSkip" type="button">Skip</button>
+  </div>
+</div>
 <div id="toast"></div>
-<script type="module" src="js/main.js?v19"></script>
+<script type="module" src="js/main.js?v20"></script>
 </body>
 </html>
