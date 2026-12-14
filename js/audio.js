@@ -1,7 +1,7 @@
 // Tiny WebAudio synth — no audio files. SFX and a short music loop share one context.
 import { audioRandom } from './daily.js?v1';
 let ctx = null, master = null, sfxBus = null, musicBus = null;
-let userOn = true, adMuted = false, sfxVol = 0.8, musicVol = 0.45;
+let userOn = true, adMuted = false, focusMuted = false, sfxVol = 0.8, musicVol = 0.45;
 let musicTimer = null, bar = 0;
 
 function clamp01(v) { v = +v; return v < 0 ? 0 : v > 1 ? 1 : v; }
@@ -9,7 +9,7 @@ function clamp01(v) { v = +v; return v < 0 ? 0 : v > 1 ? 1 : v; }
 function applyGains() {
   if (!master || !ctx) return;
   const now = ctx.currentTime;
-  master.gain.setTargetAtTime(adMuted ? 0 : 1, now, 0.015);
+  master.gain.setTargetAtTime((adMuted || focusMuted) ? 0 : 1, now, 0.015);
   sfxBus.gain.setTargetAtTime(userOn ? 0.25 * sfxVol : 0, now, 0.015);
   musicBus.gain.setTargetAtTime(userOn ? 0.2 * musicVol : 0, now, 0.03);
 }
@@ -18,12 +18,14 @@ export function setSound(v) { userOn = !!v; applyGains(); if (userOn && musicVol
 export function setSfxVolume(v) { sfxVol = clamp01(v); applyGains(); }
 export function setMusicVolume(v) { musicVol = clamp01(v); applyGains(); if (userOn && musicVol > 0.001) startMusic(); }
 export function setAdMute(m) { adMuted = !!m; applyGains(); }
+// Tab hide / iframe blur. Separate from the ad mute so a focus change cannot unmute an ad.
+export function setFocusMute(m) { focusMuted = !!m; applyGains(); }
 
 function ac() {
   if (!ctx) {
     try {
       ctx = new (window.AudioContext || window.webkitAudioContext)();
-      master = ctx.createGain(); master.gain.value = adMuted ? 0 : 1; master.connect(ctx.destination);
+      master = ctx.createGain(); master.gain.value = (adMuted || focusMuted) ? 0 : 1; master.connect(ctx.destination);
       sfxBus = ctx.createGain(); sfxBus.gain.value = userOn ? 0.25 * sfxVol : 0; sfxBus.connect(master);
       musicBus = ctx.createGain(); musicBus.gain.value = userOn ? 0.2 * musicVol : 0; musicBus.connect(master);
     } catch (e) { return null; }
@@ -42,7 +44,7 @@ document.addEventListener('pointerdown', () => { unlockAudio(); if (userOn && mu
 
 const last = {};
 function tone(name, f0, f1, dur, type = 'square', vol = 0.3, gap = 40) {
-  if (!userOn || sfxVol <= 0.001 || adMuted) return;
+  if (!userOn || sfxVol <= 0.001 || adMuted || focusMuted) return;
   const c = ac(); if (!c) return;
   const t = c.currentTime; if (last[name] && t - last[name] < gap / 1000) return; last[name] = t;
   const o = c.createOscillator(), g = c.createGain();
@@ -51,7 +53,7 @@ function tone(name, f0, f1, dur, type = 'square', vol = 0.3, gap = 40) {
   o.connect(g); g.connect(sfxBus); o.start(t); o.stop(t + dur + 0.02);
 }
 function noise(name, dur, vol = 0.4, gap = 60) {
-  if (!userOn || sfxVol <= 0.001 || adMuted) return;
+  if (!userOn || sfxVol <= 0.001 || adMuted || focusMuted) return;
   const c = ac(); if (!c) return;
   const t = c.currentTime; if (last[name] && t - last[name] < gap / 1000) return; last[name] = t;
   const b = c.createBuffer(1, Math.floor(c.sampleRate * dur), c.sampleRate), d = b.getChannelData(0);
