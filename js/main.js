@@ -1,10 +1,11 @@
 import { CFG, AUTOPLAY, DEVOK } from './config.js';
-import { IS_PORTAL, TARGET, gameplay, loadingDone, PortalAds, onAdMute, portalScore, happytime } from './portal.js?v3';
+import { initPortal, IS_PORTAL, TARGET, gameplay, loadingDone, PortalAds, onAdMute, onAdPause, portalScore, happytime } from './portal.js?v3';
 import { tg, initPlatform, inTelegram, loadLocal, loadCloud, save, haptic, startParam, shareInvite, shareContent, copyInvite, inviteLink, challengeLink, userId } from './platform.js?v4';
 import { Ads } from './ads.js';
 import { Payments } from './payments.js';
-import { setSound, setAdMute, setSfxVolume, setMusicVolume, unlockAudio, startMusic, SFX } from './audio.js?v5';
+import { setSound, setAdMute, setFocusMute, setSfxVolume, setMusicVolume, unlockAudio, startMusic, SFX } from './audio.js?v5';
 onAdMute(setAdMute);
+await initPortal();
 import { Game, fmt, levelInfo, ENDLESS } from './game.js?v15';
 import { createCoach, readSeen, shouldShowCoach } from './coach.js?v1';
 import { isArcadeContext, detectPlatform, loadWordBank, loadProfile, saveProfile, currentWords, ensureNickname, nicknameOf, AVATARS, scoreOf, fmtScore, recordLocal, fetchScores, submitScore, notifyParent, isoWeek, parseWords } from './arcade.js?v3';
@@ -118,7 +119,16 @@ const meta = createMeta({ portal: IS_PORTAL, getS: () => S, persist, game: 'dead
 if (DEVOK) window.__meta = meta;
 
 let revived = false;
-let lastWin = false, lastReviveOffer = -1e9;
+let lastWin = false, lastReviveOffer = -1e9, heldByAd = false;
+// An ad pauses only from its own before-ad callback, and only unpauses if this break was the one that paused.
+onAdPause(on => {
+  if (on) { if (game.state === 'play') { game.pause(true); heldByAd = true; } }
+  else if (heldByAd) { heldByAd = false; if (game.state === 'paused') game.pause(false); if (TARGET === 'y8') syncHostFocus(); }
+});
+async function y8GameOver() {
+  if (TARGET !== 'y8' || ARCADE) return;
+  try { await PortalAds.interstitial('game-over'); } catch (e) {}
+}
 function applyTrim() { game.squadTrim = !!loadDaily().trim; }
 applyTrim();
 async function play(m) {
@@ -267,7 +277,7 @@ function paintDailyCard() {
   const btn = $('#btnDailyRun');
   if (btn) btn.title = plan.modifier.blurb;
 }
-function showResult(r) {
+async function showResult(r) {
   hideDailyEnd();
   if (r.daily) return showDailyResult(r);
   if (r.endless) return showEndlessResult(r);
@@ -294,8 +304,8 @@ function showResult(r) {
   const offerRevive = !r.win && !revived && adsOn() && (!IS_PORTAL || performance.now() - lastReviveOffer > 180000);
   if (offerRevive && IS_PORTAL) lastReviveOffer = performance.now();
   revBtn.style.display = offerRevive ? '' : 'none';
-  adBtn.onclick = async () => { adBtn.disabled = true; const ok = await Ads.showRewarded(); adBtn.disabled = false; if (ok) { collect(2); SFX.coin(); toast(`Doubled! +${fmt(earned * 2)} coins`); adBtn.style.display = 'none'; $('#resCoins').textContent = '+' + fmt(earned * 2); } else toast('No ad available right now'); };
-  revBtn.onclick = async () => { revBtn.disabled = true; const ok = await Ads.showRewarded(); revBtn.disabled = false; if (ok) { revived = true; lastWin = false; show('hud'); game.revive(); gameplay(true); } else toast('No ad available right now'); };
+  adBtn.onclick = async () => { adBtn.disabled = true; const ok = await Ads.showRewarded('double-coins'); adBtn.disabled = false; if (ok) { collect(2); SFX.coin(); toast(`Doubled! +${fmt(earned * 2)} coins`); adBtn.style.display = 'none'; $('#resCoins').textContent = '+' + fmt(earned * 2); } else toast('No ad available right now'); };
+  revBtn.onclick = async () => { revBtn.disabled = true; const ok = await Ads.showRewarded('revive'); revBtn.disabled = false; if (ok) { revived = true; lastWin = false; show('hud'); game.revive(); gameplay(true); } else toast('No ad available right now'); };
   $('#btnNext').textContent = r.win ? `NEXT: LEVEL ${r.L + 1} ▶` : 'PLAY AGAIN';
   $('#btnNext').onclick = () => { collect(1); play(); };
   $('#btnMenu').onclick = () => { collect(1); refresh(); show('menu'); };
@@ -304,12 +314,13 @@ function showResult(r) {
   const clearedNow = r.win ? r.L : r.L - 1;
   if (S.referrer && clearedNow >= 1) { S.refPending = true; persist(); }
   syncInvites(Math.max(0, clearedNow));
+  await y8GameOver();
   show('result');
   if (AUTOPLAY) setTimeout(() => $('#btnNext').click(), 2500);
 }
 
 // Endless results: separate best (waves + distance), capped coins, own leaderboard board ('endless' mode on /score and /lb)
-function showEndlessResult(r) {
+async function showEndlessResult(r) {
   S.runs++; gameplay(false); lastWin = false;
   const e = endlessDay();
   const total = Math.min(Math.floor(r.coins), game.endlessRoom0 || 0); // whole run incl. before a revive, capped
@@ -329,16 +340,17 @@ function showEndlessResult(r) {
   if (endlessRoom() <= 0) rb.textContent += ' · daily endless coins reached (campaign still pays)';
   let doubled = false; const adBtn = $('#btnDouble'), revBtn = $('#btnRevive');
   adBtn.style.display = adsOn() && earned > 0 ? '' : 'none';
-  adBtn.onclick = async () => { adBtn.disabled = true; const ok = await Ads.showRewarded(); adBtn.disabled = false; if (ok && !doubled) { doubled = true; S.coins += earned; persist(); refresh(); SFX.coin(); toast(`Doubled! +${fmt(earned * 2)} coins`); adBtn.style.display = 'none'; $('#resCoins').textContent = '+' + fmt(game.banked + earned); } else if (!ok) toast('No ad available right now'); };
+  adBtn.onclick = async () => { adBtn.disabled = true; const ok = await Ads.showRewarded('double-coins'); adBtn.disabled = false; if (ok && !doubled) { doubled = true; S.coins += earned; persist(); refresh(); SFX.coin(); toast(`Doubled! +${fmt(earned * 2)} coins`); adBtn.style.display = 'none'; $('#resCoins').textContent = '+' + fmt(game.banked + earned); } else if (!ok) toast('No ad available right now'); };
   const offerRevive = !revived && adsOn() && (!IS_PORTAL || performance.now() - lastReviveOffer > 180000);
   if (offerRevive && IS_PORTAL) lastReviveOffer = performance.now();
   revBtn.style.display = offerRevive ? '' : 'none';
-  revBtn.onclick = async () => { revBtn.disabled = true; const ok = await Ads.showRewarded(); revBtn.disabled = false; if (ok) { revived = true; show('hud'); game.revive(); gameplay(true); } else toast('No ad available right now'); };
+  revBtn.onclick = async () => { revBtn.disabled = true; const ok = await Ads.showRewarded('revive'); revBtn.disabled = false; if (ok) { revived = true; show('hud'); game.revive(); gameplay(true); } else toast('No ad available right now'); };
   $('#btnNext').textContent = 'PLAY AGAIN';
   $('#btnNext').onclick = () => play('endless');
   $('#btnMenu').onclick = () => { refresh(); show('menu'); };
   const ranksE = $('#btnResRanks'); if (ranksE) ranksE.onclick = () => openBoard();
   offerChallenge(shownE.score, shownE.best);
+  await y8GameOver();
   show('result');
   if (AUTOPLAY) setTimeout(() => $('#btnNext').click(), 2500);
 }
@@ -447,11 +459,11 @@ async function showDailyResult(r, opt = {}) {
   const adBtn = $('#btnDouble'), revBtn = $('#btnRevive');
   adBtn.style.display = !preview && adsOn() && earned > 0 ? '' : 'none';
   let doubled = false;
-  adBtn.onclick = async () => { adBtn.disabled = true; const ok = await Ads.showRewarded(); adBtn.disabled = false; if (ok && !doubled) { doubled = true; S.coins += earned; persist(); refresh(); SFX.coin(); toast(`Doubled! +${fmt(earned * 2)} coins`); adBtn.style.display = 'none'; $('#resCoins').textContent = '+' + fmt((game.banked || 0) + earned); } else if (!ok) toast('No ad available right now'); };
+  adBtn.onclick = async () => { adBtn.disabled = true; const ok = await Ads.showRewarded('double-coins'); adBtn.disabled = false; if (ok && !doubled) { doubled = true; S.coins += earned; persist(); refresh(); SFX.coin(); toast(`Doubled! +${fmt(earned * 2)} coins`); adBtn.style.display = 'none'; $('#resCoins').textContent = '+' + fmt((game.banked || 0) + earned); } else if (!ok) toast('No ad available right now'); };
   const offerRevive = !preview && !practice && !revived && adsOn() && (!IS_PORTAL || performance.now() - lastReviveOffer > 180000);
   if (offerRevive && IS_PORTAL) lastReviveOffer = performance.now();
   revBtn.style.display = offerRevive ? '' : 'none';
-  revBtn.onclick = async () => { revBtn.disabled = true; const ok = await Ads.showRewarded(); revBtn.disabled = false; if (ok) { revived = true; show('hud'); game.revive(); gameplay(true); } else toast('No ad available right now'); };
+  revBtn.onclick = async () => { revBtn.disabled = true; const ok = await Ads.showRewarded('revive'); revBtn.disabled = false; if (ok) { revived = true; show('hud'); game.revive(); gameplay(true); } else toast('No ad available right now'); };
   $('#btnNext').textContent = practice ? 'PRACTICE AGAIN' : 'PRACTICE RUN';
   $('#btnNext').onclick = () => play('daily');
   $('#btnMenu').onclick = () => { refresh(); show('menu'); };
@@ -467,6 +479,7 @@ async function showDailyResult(r, opt = {}) {
     paintDailyBoard(key, you, null);
   }
   const share = $('#btnShareScore'); if (share) share.style.display = 'none';
+  if (!preview) await y8GameOver();
   show('result');
 }
 
@@ -487,7 +500,7 @@ function openDaily() {
   $('#btnClaim2').style.display = dailyReady() && adsOn() ? '' : 'none';
   const claim = mult => { S.coins += amt * mult; S.daily = { last: today(), streak: st }; persist(); refresh(); SFX.coin(); haptic('success'); toast(`+${fmt(amt * mult)} coins · ${st}-day streak`); $('#daily').classList.remove('on'); };
   $('#btnClaim').onclick = () => claim(1);
-  $('#btnClaim2').onclick = async () => { const ok = await Ads.showRewarded(); if (ok) claim(2); else toast('No ad available right now'); };
+  $('#btnClaim2').onclick = async () => { const ok = await Ads.showRewarded('daily-double'); if (ok) claim(2); else toast('No ad available right now'); };
   $('#daily').classList.add('on');
 }
 
@@ -832,7 +845,30 @@ window.addEventListener('keydown', e => {
   }
 });
 for (const b of document.querySelectorAll('[data-close]')) b.onclick = () => b.closest('.modal').classList.remove('on');
-document.addEventListener('visibilitychange', () => { const po = document.getElementById('pauseOv'); if (document.hidden || !(po && po.classList.contains('on'))) game.pause(document.hidden); });
+function syncHostFocus() {
+  if (TARGET !== 'y8' || heldByAd) return;
+  const lost = document.hidden || !document.hasFocus();
+  setFocusMute(lost);
+}
+document.addEventListener('visibilitychange', () => {
+  if (heldByAd) return;
+  const po = document.getElementById('pauseOv');
+  if (document.hidden || !(po && po.classList.contains('on'))) game.pause(document.hidden);
+  syncHostFocus();
+});
+if (TARGET === 'y8') {
+  window.addEventListener('blur', () => {
+    if (heldByAd) return;
+    setFocusMute(true);
+    if (game.state === 'play') game.pause(true);
+  });
+  window.addEventListener('focus', () => {
+    if (heldByAd || document.hidden) return;
+    setFocusMute(false);
+    const po = document.getElementById('pauseOv');
+    if (game.state === 'paused' && !(po && po.classList.contains('on'))) game.pause(false);
+  });
+}
 if (inTelegram && window.Telegram.WebApp.onEvent) window.Telegram.WebApp.onEvent('viewportChanged', () => game.resize());
 if (IS_PORTAL) {
   // no Telegram invites, no Stars shop, no cross-links or outgoing links on web portals

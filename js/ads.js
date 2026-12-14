@@ -20,8 +20,8 @@ export const Ads = {
   available() { if (IS_PORTAL) return PortalAds.available() || DEV_FAKE_ADS; return (!!CFG.ADSGRAM_BLOCK_ID && inTelegram) || DEV_FAKE_ADS; },
   async preload() { if (IS_PORTAL) return; if (CFG.ADSGRAM_BLOCK_ID && inTelegram) { try { await loadSdk(); } catch (e) {} } },
   // Resolves true only if the user watched to the end.
-  async showRewarded() {
-    if (IS_PORTAL && PortalAds.available()) return PortalAds.rewarded();
+  async showRewarded(name) {
+    if (IS_PORTAL && PortalAds.available()) return PortalAds.rewarded(name);
     if (CFG.ADSGRAM_BLOCK_ID && inTelegram) {
       try {
         await loadSdk();

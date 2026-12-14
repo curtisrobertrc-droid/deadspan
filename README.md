@@ -15,7 +15,7 @@ Part of **Deadspan Arcade**, a separate brand for a small family of simple, addi
 - Feel: screen shake, impact frames, slow motion on a big gate and on the boss, a camera intro, and horde callouts.
 - Music follows the fight (drone, pulse, drums, arp) and the bridge has wind, water and fire underneath. Still all synthesised.
 
-The GitHub Pages build is this folder. `node scripts/pack-itch.mjs` writes `dist/deadspan-itch.zip` for itch.io.
+The GitHub Pages build is this folder. `node scripts/pack-itch.mjs` writes `dist/deadspan-itch.zip` for itch.io. That zip stays ad-free. `python3 tools/build_y8.py` writes `dist/deadspan-y8.zip` for a later Y8 submission. The Y8 app id and game id are still blank; where to paste them is in [docs/Y8.md](docs/Y8.md).
 
 ## Features (v0.1.0)
 - The simulation is still plain JavaScript with no gameplay framework. Art in the 3D view is procedural. Sound is synthesised (Web Audio). three.js, Russo One and Outfit are the only vendored third-party pieces, all MIT or SIL OFL, with no trackers.
