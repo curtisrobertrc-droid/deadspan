@@ -6,7 +6,7 @@ import { Payments } from './payments.js';
 import { setSound, setAdMute, setFocusMute, setSfxVolume, setMusicVolume, unlockAudio, startMusic, SFX } from './audio.js?v5';
 onAdMute(setAdMute);
 await initPortal();
-import { Game, fmt, levelInfo, ENDLESS } from './game.js?v17';
+import { Game, fmt, levelInfo, ENDLESS } from './game.js?v19';
 import { createCoach, readSeen, shouldShowCoach } from './coach.js?v1';
 import { isArcadeContext, detectPlatform, loadWordBank, loadProfile, saveProfile, currentWords, ensureNickname, nicknameOf, AVATARS, scoreOf, fmtScore, recordLocal, fetchScores, submitScore, notifyParent, isoWeek, parseWords } from './arcade.js?v3';
 import { londonKey, planFor, createRun, firstSpawns, loadDaily, saveDaily, beginAttempt, commitScored, currentStreak, coinRoom, noteCoins } from './daily.js?v1';

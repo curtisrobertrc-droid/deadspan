@@ -5,7 +5,7 @@
 // shadows stay under a few dozen draw calls via instancing, with low/medium/high tiers.
 import * as THREE from '../vendor/three.module.js?v1';
 import { setMood, SFX } from './audio.js?v5';
-import { loadCast } from './actors.js?v4';
+import { loadCast } from './actors.js?v6';
 import { runRandom } from './daily.js?v1';
 
 const ROAD_L = 48, ROAD_R = 352, ROAD_C = 200;
@@ -277,6 +277,9 @@ class World3D {
     this.camX = 0; this.curPos = new THREE.Vector3(0, 6, 9); this.curLook = new THREE.Vector3(0, 1, -8);
     this.nearZ = 0; this.air = []; this.dead = []; this.shown = new Map(); this.fontGen = 0;
     this.muzzlePos = [];
+    const q = new URLSearchParams(location.search);
+    const rev = q.get('review');
+    this.review = (!window.PORTAL || q.get('qa') === '1') && (rev === 'run' || rev === 'death') ? rev : '';
     this.renderer = new THREE.WebGLRenderer({ canvas, context: gl, antialias: false, alpha: false, powerPreference: 'high-performance' });
     this.renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
     this.renderer.toneMapping = THREE.NoToneMapping;
@@ -357,6 +360,8 @@ class World3D {
     drum.anisotropy = aniso;
     this.mat.barrel = new THREE.MeshStandardMaterial({ map: drum, color: 0xffffff, roughness: 0.46, metalness: 0.28, emissive: 0x3a1008, emissiveIntensity: 0.18 });
     this.mat.trim = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.86, metalness: 0.12 });
+    this.mat.quay = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.94, metalness: 0.03 });
+    this.mat.quayLip = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.82, metalness: 0.05 });
     this.mat.lamp = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
     this.mat.glass = new THREE.MeshStandardMaterial({ color: 0x9fd4e8, roughness: 0.15, metalness: 0.55, emissive: 0x123040, emissiveIntensity: 0.35 });
     this.ringMat = new THREE.MeshBasicMaterial({ map: radialTex('rgba(90,190,255,.55)', 'rgba(40,120,255,0)'), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false });
@@ -399,6 +404,8 @@ class World3D {
     const deckGeo = new THREE.PlaneGeometry(ROAD_W, SEG); deckGeo.rotateX(-Math.PI / 2);
     this.deck = this.pool(deckGeo, this.mat.deck, 12, false);
     this.deck.receiveShadow = true; this.deck.castShadow = false;
+    this.quay = this.pool(this.unit, this.mat.quay, 24, false);
+    this.quayLip = this.pool(this.unit, this.mat.quayLip, 24, false);
     this.steel = this.pool(this.unit, this.mat.steel, 220, true);
     this.cables = this.pool(this.cyl, this.mat.cable, 140, false);
 
@@ -889,6 +896,21 @@ class World3D {
       this.setBox(this.deck, di++, 0, 0, -(D - distM), 1, 1, 1, _white);
     }
     this.commit(this.deck, di);
+    let qi = 0;
+    const quayColor = _col.set('#6a736e');
+    const lipColor = _colB.set('#8f8a80');
+    for (let i = 0; i < 8; i++) {
+      const D = base + (i - 2) * SEG + SEG / 2;
+      const z = -(D - distM);
+      for (const side of [-1, 1]) {
+        const x = side * (ROAD_W / 2 + 6.4);
+        this.setBox(this.quay, qi, x, -3.85, z, 13.2, 7.85, SEG + 0.4, quayColor);
+        this.setBox(this.quayLip, qi, x, 0.1, z, 13.2, 0.18, SEG + 0.4, lipColor);
+        qi++;
+      }
+    }
+    this.commit(this.quay, qi);
+    this.commit(this.quayLip, qi);
     let si = 0;
     const red = _col.set('#e04a38');
     const postStep = 2.5;
@@ -989,12 +1011,14 @@ class World3D {
         if (n >= 48) break;
         const D = base + (s.z0 % span) + extra - 24;
         const z = -(D - distM);
-        if (z > 22 || z < -190) continue;
+        // Drop buildings whose near face has reached the camera. A block at the
+        // lens becomes a slab cut by the screen edge.
+        if (z + s.d * 0.5 > 1.05 || z < -175) continue;
         _col.set(s.tint);
         this.setBox(this.bldg, n++, s.x, s.h / 2, z, s.w, s.h, s.d, _col);
         const side = Math.sign(s.x) || 1;
-        _col.set(s.tint).multiplyScalar(0.34);
-        trim(s.x, -3.65, z, s.w * 1.08, 7.7, s.d * 1.08, _col);
+        _col.set('#5e6568');
+        trim(s.x, 0.55, z, s.w * 1.14, 1.15, s.d * 1.14, _col);
         _col.set('#161412');
         _colB.set(s.tint);
         _col.lerp(_colB, 0.22);
@@ -1270,6 +1294,11 @@ class World3D {
   }
 
   updateGates(game) {
+    if (this.review) {
+      this.commit(this.gFrame, 0); this.commit(this.gPane, 0); this.commit(this.gGlow, 0);
+      for (const lab of this.gateLabels) lab.spr.visible = false;
+      return;
+    }
     let fi = 0, pi = 0, gi = 0, li = 0;
     const items = game.items || [];
     for (const it of items) {
@@ -1320,6 +1349,11 @@ class World3D {
   }
 
   updateProps(game) {
+    if (this.review) {
+      for (const k of Object.keys(this.props)) for (const g of this.props[k]) g.visible = false;
+      for (const lab of this.propLabels) lab.spr.visible = false;
+      return;
+    }
     const used = { wreck: 0, spikes: 0, crate: 0, barrel: 0 };
     let li = 0;
     for (const it of game.items || []) {
@@ -1355,6 +1389,11 @@ class World3D {
   }
 
   updateTexts(game) {
+    if (this.review) {
+      this.badge.spr.visible = false;
+      for (const lab of this.popLabels) lab.spr.visible = false;
+      return;
+    }
     const n = game.squad || 0;
     const key = 'b' + n + ':' + this.fontGen;
     if (this.badge.key !== key) { paintBadge(this.badge, n); this.badge.key = key; }
@@ -1479,6 +1518,19 @@ class World3D {
       this.camera.position.y += (runRandom() - 0.5) * sh * 0.65;
     }
     this.camera.lookAt(this.curLook);
+    if (this.review) {
+      const portrait = this.camera.aspect < 0.95;
+      const pos = portrait ? [0, 5.1, 8.2] : [0, 1.9, 11.2];
+      const look = portrait ? [0, 0.85, 0.2] : [0.15, 1.15, 0];
+      this.camera.position.set(pos[0], pos[1], pos[2]);
+      this.camera.lookAt(look[0], look[1], look[2]);
+      const fov = portrait ? 50 : 38;
+      if (this.camera.fov !== fov) { this.camera.fov = fov; this.camera.updateProjectionMatrix(); }
+      this.sun.position.set(2.2, 7.5, 6.5);
+      this.sun.target.position.set(0, 1.1, 0);
+      this.sun.target.updateMatrixWorld();
+      return;
+    }
     const steer = ((game.targetX || game.px) - game.px) / 160;
     this.camera.rotateZ(-steer * 0.05);
     const fov = 66 + h * 6 + k * 10 + (slow ? -6 : 0) + (boss ? 4 : 0);

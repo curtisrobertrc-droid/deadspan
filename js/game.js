@@ -4,7 +4,7 @@ import { AUTOPLAY } from './config.js';
 import { IMG, BG, pick } from './assets.js?v8';
 import { haptic as haptic0 } from './platform.js';
 import { SFX as SFX0 } from './audio.js?v5';
-import { createWorld } from './render3d.js?v6';
+import { createWorld } from './render3d.js?v8';
 import { runRandom, setRunRng, setAudioRng } from './daily.js?v1';
 import { applyCoachGates } from './coach.js?v1';
 // SIM: silent fast-forward used by the fairness check (no sound, haptics or end-of-run callbacks)

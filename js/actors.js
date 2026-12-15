@@ -120,8 +120,8 @@ void main() {
   vec3 col = albedo * (amb + uSunColor * (0.16 + 0.84 * key));
   vec3 H = normalize(L + V);
   col += uSunColor * pow(max(dot(N, H), 0.0), specPow) * specAmt;
-  float rim = pow(1.0 - max(dot(N, V), 0.0), 3.6);
-  col += uRim * rim * 0.42;
+  float rim = pow(1.0 - max(dot(N, V), 0.0), 2.15);
+  col += uRim * rim * 0.72;
   float eye = 0.0;
   if (uEye > 1.5 && abs(vMat - 3.0) < 0.5) eye = 1.0;
   if (uEye > 0.5 && uEye < 1.5 && abs(vMat - 7.0) < 0.5) eye = 1.0;
@@ -169,8 +169,8 @@ const RECOLOR = {
   goblin: { 0: [0.38, 0.56, 0.2], 2: [0.95, 0.92, 0.84], 3: [0.26, 0.05, 0.045] },
 };
 const TINT_W = {
-  soldier: [0, 0.68, 0, 0.42, 0, 0.22],
-  zombie: [0.5, 0.88, 0, 0, 0.74, 0, 0, 0],
+  soldier: [0, 0.74, 0, 0.5, 0, 0.06],
+  zombie: [0.16, 0.94, 0, 0, 0.86, 0, 0, 0],
   goblin: [0, 0.78, 0, 0],
 };
 
@@ -213,13 +213,13 @@ function makeMat(ch, outline) {
     uBones: { value: tex },
     uOff: { value: new THREE.Vector4(ch.off[0], ch.off[1], ch.off[2], ch.off[3]) },
     uN: { value: new THREE.Vector4(ch.counts[0], ch.counts[1], ch.counts[2], ch.counts[3]) },
-    uPush: { value: outline ? 0.00225 : 0 },
+    uPush: { value: outline ? 0.0044 : 0 },
     uOutline: { value: outline ? 1 : 0 },
     uSunDir: { value: new THREE.Vector3(0.25, 0.82, 0.42).normalize() },
     uSunColor: { value: new THREE.Color('#ffe2b8') },
     uSky: { value: new THREE.Color('#8ea4bc') },
     uGround: { value: new THREE.Color('#3a332c') },
-    uRim: { value: new THREE.Color(outline ? '#000' : '#e7f6ff') },
+    uRim: { value: new THREE.Color(outline ? '#000' : '#f4fbff') },
     uEye: { value: ch.rec.name === 'goblin' ? 2 : ch.rec.name === 'zombie' ? 1 : 0 },
   };
   const mat = new THREE.ShaderMaterial({
@@ -241,8 +241,8 @@ const Z_LOOK = [
 ];
 function zombieLook(type, id) {
   const n = (id | 0) % 3;
-  if (type === 'brute') return { team: '#2c211c', bulk: 1, sx: 1.2, sy: 0.96, sz: 1.14 };
-  if (type === 'runner') return { team: '#c13a34', bulk: 0.96, sx: 0.82, sy: 1.1, sz: 0.88 };
+  if (type === 'brute') return { team: '#2c211c', bulk: 1, sx: 1.28, sy: 0.98, sz: 1.18 };
+  if (type === 'runner') return { team: '#d03a32', bulk: 0.98, sx: 0.78, sy: 1.12, sz: 0.86 };
   return Z_LOOK[n];
 }
 
@@ -317,11 +317,87 @@ class CharacterCast {
     part.flash.setX(i, flash);
   }
 
+  poseReview(view) {
+    const d = this._sun || (this._sun = new THREE.Vector3(0.35, 0.86, 0.38));
+    d.set(0.35, 0.86, 0.38).normalize();
+    for (const name of Object.keys(this.parts)) {
+      const p = this.parts[name];
+      p.body.mat.uniforms.uSunDir.value.copy(d);
+      p.line.mat.uniforms.uSunDir.value.copy(d);
+    }
+    const death = view.review === 'death';
+    const portrait = (view.camera.aspect || 1) < 0.95;
+    const counts = { soldier: 0, zombie: 0, goblin: 0 };
+    const runPhase = [0.08, 0.34, 0.58, 0.8, 0.18, 0.46, 0.7, 0.22, 0.4, 0.62];
+    const phaseOf = (i) => death ? 0.5 : runPhase[i % runPhase.length];
+    const clip = death ? 3 : 0;
+    const y = 0.06;
+    const soldiers = portrait
+      ? [[-1.15, 2.55], [-0.4, 2.55], [0.4, 2.55], [1.15, 2.55]]
+      : [[-3.85, 0.12], [-3.0, 0.12], [-2.15, 0.12], [-1.3, 0.12]];
+    const squad = this.parts.soldier;
+    const scS = 2.05 / squad.ch.rec.height;
+    const vests = ['#2c6fe0', '#1a4eae', '#3c86e4', '#163e8c'];
+    soldiers.forEach((p, i) => {
+      this.put(squad, i, p[0], y, p[1], YAW.soldier - 0.55, scS * (0.97 + (i % 2) * 0.05), death ? 0 : 0.08, clip, phaseOf(i), this._ink.set(vests[i]), 0);
+      counts.soldier++;
+    });
+    const horde = portrait
+      ? [
+        ['zombie', 'zombie', -1.35, -0.15, 0],
+        ['zombie', 'zombie', -0.45, -0.15, 1],
+        ['zombie', 'zombie', 0.45, -0.15, 2],
+        ['zombie', 'runner', 1.35, -0.15, 3],
+        ['goblin', 'brute', -0.75, -2.15, 4],
+        ['goblin', 'boss', 0.85, -2.15, 5],
+      ]
+      : [
+        ['zombie', 'zombie', -0.3, 0.1, 0],
+        ['zombie', 'zombie', 0.55, 0.1, 1],
+        ['zombie', 'zombie', 1.4, 0.1, 2],
+        ['zombie', 'runner', 2.25, 0.1, 3],
+        ['goblin', 'brute', 2.95, 0.04, 4],
+        ['goblin', 'boss', 3.85, 0, 5],
+      ];
+    for (const row of horde) {
+      const kind = row[0];
+      const type = row[1];
+      const x = row[2];
+      const z = row[3];
+      const slot = row[4];
+      const mesh = this.parts[kind];
+      const look = type === 'boss'
+        ? { team: '#8a3a2c', bulk: 1, sx: 1.18, sy: 1.06, sz: 1.14 }
+        : zombieLook(type, slot);
+      const base = type === 'boss' ? 2.85 : kind === 'goblin' ? 2.45 : type === 'runner' ? 1.95 : 2.15;
+      const sc = base * look.bulk / mesh.ch.rec.height;
+      const lean = death ? 0 : type === 'runner' ? 0.42 : type === 'boss' || type === 'brute' ? 0.06 : 0.14;
+      const yaw = (slot % 2 ? 0.18 : -0.12);
+      this.put(mesh, counts[kind], x, y, z, yaw, sc, lean, clip, phaseOf(4 + slot), this._ink.set(look.team), 0, death ? 0 : (type === 'runner' ? 0.03 : 0.08), look.sx, look.sy, look.sz);
+      counts[kind]++;
+    }
+    for (const name of Object.keys(this.parts)) {
+      const p = this.parts[name];
+      const c = counts[name];
+      p.mesh.count = c;
+      p.outline.count = c;
+      if (!c) continue;
+      p.mesh.instanceMatrix.needsUpdate = true;
+      p.outline.instanceMatrix.needsUpdate = true;
+      p.phase.needsUpdate = true;
+      p.clip.needsUpdate = true;
+      p.team.needsUpdate = true;
+      p.flash.needsUpdate = true;
+    }
+    return 0;
+  }
+
   sync(game, view, dt) {
     const tier = view.tierName || 'high';
     this.setLod(tier === 'low');
     const outlineOn = tier !== 'low';
     const t = game.t || 0;
+    if (view.review) { this.setLod(false); return this.poseReview(view); }
     if (view.sun) {
       const d = this._sun || (this._sun = new THREE.Vector3());
       d.copy(view.sun.position).sub(view.sun.target.position);
@@ -352,30 +428,28 @@ class CharacterCast {
 
     // squad
     if (game.squad > 0 && game.state !== 'end') {
-      const turn = Math.min(1, Math.abs((game.targetX || game.px) - game.px) / 80);
-      const spreadK = 1.7 - turn * 0.5;
-      const R = (game.squadR ? game.squadR() : 18) * spreadK;
-      const n = Math.min(game.squad, tier === 'low' ? 28 : tier === 'medium' ? 48 : 64);
+      const n = Math.min(game.squad, tier === 'low' ? 12 : 16);
       const part = this.parts.soldier;
       const shootDur = part.ch.rec.clips[1].duration;
+      const cols = 4;
+      const vests = ['#2c6fe0', '#1a4eae', '#3c86e4', '#163e8c'];
       for (let i = 0; i < n && counts.soldier < part.max; i++) {
-        const r = n === 1 ? 0 : (R * 0.22 + R * Math.sqrt(i / n));
-        const a = i * 2.399963 + 0.55;
-        const gx = game.px + Math.cos(a) * r;
-        const gz = Math.sin(a) * r * 0.42;
-        const sc = (1.74 / part.ch.rec.height) * (0.94 + (i % 5) * 0.03);
+        const col = i % cols;
+        const row = (i / cols) | 0;
+        const rowN = Math.min(cols, n - row * cols);
+        const gx = game.px + (col - (rowN - 1) / 2) * 26;
+        const gz = 10 - row * 18;
+        const sc = (2.05 / part.ch.rec.height) * (0.96 + (i % 3) * 0.03);
         const team = team0.clone();
         if (game.squadTrim) team.set('#ffd24a');
-        if (i % 4 === 1) team.multiplyScalar(0.78);
-        else if (i % 4 === 2) team.offsetHSL(0.04, 0.08, 0.04);
-        else if (i % 4 === 3) team.lerp(new THREE.Color('#f4f7fb'), 0.42);
+        else team.set(vests[i % vests.length]);
         const shooting = game.muz > 0 || (view._shootUntil || 0) > view.time;
         const clipId = shooting ? 1 : 0;
         const phase = clipId === 1 ? ((view.time * 1.65) % shootDur) / shootDur : (t * 2.45 + i * 0.17) % 1;
-        this.put(part, counts.soldier, (gx - ROAD_C) * SCALE, 0, gz * SCALE, YAW.soldier + Math.sin(i) * 0.06, sc, 0.1, clipId, phase, team, 0);
+        this.put(part, counts.soldier, (gx - ROAD_C) * SCALE, 0.04, gz * SCALE, YAW.soldier + Math.sin(i) * 0.06, sc, 0.1, clipId, phase, team, 0);
         if (i % 3 === 0) {
           const mz = gz * SCALE - Math.cos(0) * 0.35;
-          view.muzzlePos.push(new THREE.Vector3((gx - ROAD_C) * SCALE, 1.15, gz * SCALE - 0.42));
+          view.muzzlePos.push(new THREE.Vector3((gx - ROAD_C) * SCALE, 1.45, gz * SCALE - 0.55));
         }
         placeShadow((gx - ROAD_C) * SCALE, gz * SCALE, 0.85 * sc * part.ch.rec.height * 0.34);
         counts.soldier++;
@@ -396,7 +470,7 @@ class CharacterCast {
       const z = -ahead;
       const id = it.uid || counts[kind];
       const look = zombieLook(it.type, id);
-      const scBase = (kind === 'goblin' ? 2.28 : it.type === 'runner' ? 1.52 : 1.72) * look.bulk;
+      const scBase = (kind === 'goblin' ? 2.75 : it.type === 'runner' ? 1.95 : 2.15) * look.bulk;
       const sc = scBase / part.ch.rec.height;
       if (it.flash > 0) this.hitUntil.set(id, view.time + 0.42);
       const hit = (this.hitUntil.get(id) || 0) > view.time;
@@ -406,9 +480,9 @@ class CharacterCast {
       const hz = it.type === 'runner' ? 2.8 : it.type === 'brute' ? 1.32 : 1.9 + (id % 4) * 0.07;
       const phase = clipId === 0 ? (t * hz + (it.wob || 0) * 0.17) % 1 : ((view.time * (clipId === 1 ? 1.3 : 1)) / dur) % 1;
       const flash = it.flash > 0 ? Math.min(1, it.flash * 6) : 0;
-      const roll = it.type === 'runner' || kind === 'goblin' ? Math.sin(phase * 6.2832) * 0.03 : Math.sin(phase * 6.2832 + id) * 0.11;
-      const lean = it.type === 'runner' ? 0.36 : kind === 'goblin' ? 0.05 : 0.08;
-      this.put(part, counts[kind], x, 0, z, YAW[kind] + Math.sin(id) * 0.1, sc, lean, clipId, phase, this._ink.set(look.team), flash, roll, look.sx, look.sy, look.sz);
+      const roll = it.type === 'runner' || kind === 'goblin' ? Math.sin(phase * 6.2832) * 0.04 : Math.sin(phase * 6.2832 + id) * 0.14;
+      const lean = it.type === 'runner' ? 0.42 : kind === 'goblin' ? 0.08 : 0.16;
+      this.put(part, counts[kind], x, 0.04, z, YAW[kind] + Math.sin(id) * 0.1, sc, lean, clipId, phase, this._ink.set(look.team), flash, roll, look.sx, look.sy, look.sz);
       placeShadow(x, z, 0.85 * sc * part.ch.rec.height * 0.34);
       counts[kind]++;
     }
@@ -419,7 +493,7 @@ class CharacterCast {
       const part = this.parts[kind];
       if (counts[kind] >= part.max) continue;
       const look = zombieLook(d.type, d.uid || 0);
-      const sc = ((kind === 'goblin' ? 2.28 : d.type === 'runner' ? 1.52 : 1.72) * look.bulk) / part.ch.rec.height;
+      const sc = ((kind === 'goblin' ? 2.75 : d.type === 'runner' ? 1.95 : 2.15) * look.bulk) / part.ch.rec.height;
       const phase = Math.min(0.96, d.t / 1.35);
       this.put(part, counts[kind], d.x, 0, d.z, YAW[kind], sc, 0.16, 3, phase, this._ink.set(look.team), 0, 0, look.sx, look.sy, look.sz);
       counts[kind]++;
@@ -431,7 +505,7 @@ class CharacterCast {
       const ahead = (bo.at - (game.dist || 0)) * SCALE;
       const show = !bo.dead || (view.bossDieT && view.time - view.bossDieT < 1.3);
       if (show && ahead < 48) {
-        const sc = 3.55 / part.ch.rec.height;
+        const sc = 4.15 / part.ch.rec.height;
         const age = bo.dead && view.bossDieT ? view.time - view.bossDieT : 0;
         const hit = bo.flash > 0;
         const clipId = bo.dead ? 3 : hit ? 2 : ahead < 6 ? 1 : 0;
