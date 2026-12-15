@@ -5,7 +5,7 @@
 // shadows stay under a few dozen draw calls via instancing, with low/medium/high tiers.
 import * as THREE from '../vendor/three.module.js?v1';
 import { setMood, SFX } from './audio.js?v5';
-import { loadCast } from './actors.js?v2';
+import { loadCast } from './actors.js?v6';
 import { runRandom } from './daily.js?v1';
 
 const ROAD_L = 48, ROAD_R = 352, ROAD_C = 200;
@@ -15,9 +15,9 @@ const SEG = 18;
 const NB = { zombie: 5, runner: 3, brute: 1 };
 
 const TIERS = {
-  low:    { dpr: 1, cap: 860, shadow: 0, bloom: 0, rigs: 26, blobs: 36, bodies: 1, buildings: 16, rain: 0, fires: 0, grain: 0, soldiers: 22 },
-  medium: { dpr: 1.2, cap: 1200, shadow: 1024, bloom: 0.55, rigs: 58, blobs: 80, bodies: 3, buildings: 32, rain: 160, fires: 2, grain: 0, soldiers: 40 },
-  high:   { dpr: 1.5, cap: 1600, shadow: 2048, bloom: 0.72, rigs: 96, blobs: 130, bodies: 5, buildings: 48, rain: 280, fires: 4, grain: 0.02, soldiers: 64 },
+  low:    { dpr: 1, dprMax: 1.25, cap: 960, msaa: 0, shadow: 0, bloom: 0, rigs: 26, blobs: 36, bodies: 1, buildings: 16, rain: 0, fires: 0, grain: 0, soldiers: 22 },
+  medium: { dpr: 1.5, dprMax: 2, cap: 1280, msaa: 2, shadow: 1024, bloom: 0.32, rigs: 58, blobs: 80, bodies: 3, buildings: 32, rain: 160, fires: 2, grain: 0, soldiers: 40 },
+  high:   { dpr: 2, dprMax: 2, cap: 2200, msaa: 4, shadow: 2048, bloom: 0.4, rigs: 96, blobs: 130, bodies: 5, buildings: 48, rain: 280, fires: 4, grain: 0, soldiers: 64 },
 };
 
 const BIOMES = [
@@ -46,13 +46,125 @@ function smooth(t) { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); }
 
 function canvasTex(w, h, draw, repeat) {
   const c = document.createElement('canvas'); c.width = w; c.height = h;
-  draw(c.getContext('2d'), w, h);
+  const g = c.getContext('2d');
+  g.imageSmoothingEnabled = false;
+  draw(g, w, h);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   if (repeat) { t.wrapS = t.wrapT = THREE.RepeatWrapping; }
-  t.anisotropy = 4;
+  t.anisotropy = 8;
+  t.magFilter = THREE.LinearFilter;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
   t.needsUpdate = true;
   return t;
+}
+
+function paintFacade(g, w, h) {
+  g.fillStyle = '#c5bfb4';
+  g.fillRect(0, 0, w, h);
+  for (let i = 0; i < 700; i++) {
+    g.fillStyle = hash(i) > 0.55 ? 'rgba(255,255,255,.04)' : 'rgba(40,32,24,.08)';
+    g.fillRect((hash(i + 3) * w) | 0, (hash(i + 9) * h) | 0, 2, 2);
+  }
+  const floors = 4;
+  const cols = 3;
+  const fh = h / floors;
+  const cw = w / cols;
+  for (let f = 0; f < floors; f++) {
+    const fy = f * fh;
+    g.fillStyle = 'rgba(30,26,22,.55)';
+    g.fillRect(0, fy, w, 5);
+    g.fillStyle = 'rgba(255,255,255,.12)';
+    g.fillRect(0, fy + 5, w, 2);
+    for (let c = 0; c < cols; c++) {
+      const seed = f * 19 + c * 7 + 3;
+      const wx = c * cw + cw * 0.16;
+      const wy = fy + fh * 0.28;
+      const ww = cw * 0.68;
+      const wh = fh * 0.5;
+      g.fillStyle = '#14161c';
+      g.fillRect(wx - 3, wy - 3, ww + 6, wh + 6);
+      g.fillStyle = '#2a241c';
+      g.fillRect(wx - 3, wy + wh + 3, ww + 6, 4);
+      const litRoll = hash(seed);
+      const lit = litRoll > 0.4;
+      g.fillStyle = !lit ? '#101218' : litRoll > 0.78 ? '#ffb15e' : litRoll > 0.58 ? '#f4e2bc' : '#7eb4d4';
+      g.fillRect(wx, wy, ww, wh);
+      g.fillStyle = 'rgba(12,14,18,.85)';
+      g.fillRect(wx + ww * 0.5 - 1.5, wy, 3, wh);
+      g.fillRect(wx, wy + wh * 0.5 - 1, ww, 2);
+      if (hash(seed + 4) > 0.8) {
+        g.fillStyle = 'rgba(20,16,12,.4)';
+        for (let b = 3; b < wh - 2; b += 4) g.fillRect(wx, wy + b, ww, 1);
+      }
+      if (!lit && hash(seed + 6) > 0.55) {
+        g.strokeStyle = 'rgba(180,190,200,.35)';
+        g.lineWidth = 1;
+        g.beginPath();
+        g.moveTo(wx + 2, wy + 2); g.lineTo(wx + ww - 2, wy + wh - 2);
+        g.moveTo(wx + ww - 2, wy + 2); g.lineTo(wx + 2, wy + wh - 2);
+        g.stroke();
+      }
+    }
+  }
+}
+
+function paintDeck(g, w, h) {
+  g.fillStyle = '#5c656e';
+  g.fillRect(0, 0, w, h);
+  for (let i = 0; i < 4200; i++) {
+    g.fillStyle = hash(i) > 0.5 ? 'rgba(255,255,255,.055)' : 'rgba(0,0,0,.16)';
+    g.fillRect((hash(i + 3) * w) | 0, (hash(i + 9) * h) | 0, 2, 2);
+  }
+  g.fillStyle = 'rgba(18,18,20,.4)';
+  for (let i = 0; i < 7; i++) g.fillRect(hash(i + 40) * (w - 50), hash(i + 51) * (h - 40), 16 + hash(i) * 36, 8 + hash(i + 2) * 18);
+  g.strokeStyle = 'rgba(0,0,0,.4)';
+  g.lineWidth = 1;
+  for (let i = 0; i < 5; i++) {
+    g.beginPath();
+    let x = hash(i + 70) * w, y = hash(i + 81) * h * 0.5;
+    g.moveTo(x, y);
+    for (let k = 0; k < 4; k++) { x += (hash(i * 9 + k) - 0.5) * 36; y += 14 + hash(i + k) * 22; g.lineTo(x, y); }
+    g.stroke();
+  }
+  g.fillStyle = 'rgba(0,0,0,.28)';
+  for (let y = 0; y < h; y += 96) g.fillRect(0, y, w, 5);
+  g.fillStyle = '#efe6d4';
+  for (let y = 18; y < h; y += 72) g.fillRect(w / 2 - 5, y, 10, 30);
+  g.fillStyle = '#e0b04a';
+  g.fillRect(10, 0, 7, h);
+  g.fillRect(w - 17, 0, 7, h);
+  g.fillStyle = 'rgba(255,255,255,.05)';
+  g.fillRect(0, 0, 16, h);
+  g.fillRect(w - 16, 0, 16, h);
+}
+
+function paintCrate(g, w, h) {
+  g.fillStyle = '#8d5a2b';
+  g.fillRect(0, 0, w, h);
+  for (let i = 0; i < 5; i++) {
+    g.fillStyle = i % 2 ? '#c48445' : '#a86b32';
+    g.fillRect(7, 8 + i * 22, w - 14, 16);
+  }
+  g.fillStyle = '#5c3716';
+  g.fillRect(0, 0, w, 7); g.fillRect(0, h - 7, w, 7);
+  g.fillRect(0, 0, 7, h); g.fillRect(w - 7, 0, 7, h);
+  g.strokeStyle = '#4a2c10';
+  g.lineWidth = 5;
+  g.beginPath(); g.moveTo(16, 16); g.lineTo(w - 16, h - 16); g.moveTo(w - 16, 16); g.lineTo(16, h - 16); g.stroke();
+}
+
+function paintBarrel(g, w, h) {
+  g.fillStyle = '#a32e28';
+  g.fillRect(0, 0, w, h);
+  g.fillStyle = 'rgba(0,0,0,.2)';
+  for (let x = 0; x < w; x += 14) g.fillRect(x, 0, 2, h);
+  g.fillStyle = '#3e434c';
+  g.fillRect(0, 8, w, 10);
+  g.fillRect(0, h * 0.46, w, 10);
+  g.fillRect(0, h - 18, w, 10);
+  g.fillStyle = '#f2d56a';
+  g.fillRect(0, h * 0.68, w, 7);
 }
 function radialTex(inner, outer) {
   return canvasTex(64, 64, (g) => {
@@ -165,6 +277,9 @@ class World3D {
     this.camX = 0; this.curPos = new THREE.Vector3(0, 6, 9); this.curLook = new THREE.Vector3(0, 1, -8);
     this.nearZ = 0; this.air = []; this.dead = []; this.shown = new Map(); this.fontGen = 0;
     this.muzzlePos = [];
+    const q = new URLSearchParams(location.search);
+    const rev = q.get('review');
+    this.review = (!window.PORTAL || q.get('qa') === '1') && (rev === 'run' || rev === 'death') ? rev : '';
     this.renderer = new THREE.WebGLRenderer({ canvas, context: gl, antialias: false, alpha: false, powerPreference: 'high-performance' });
     this.renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
     this.renderer.toneMapping = THREE.NoToneMapping;
@@ -216,22 +331,17 @@ class World3D {
       cable: new THREE.MeshStandardMaterial({ color: 0x2a2a2a, roughness: 0.45, metalness: 0.55 }),
       car: std(0.6, 0.35),
       crate: std(0.84, 0.02),
-      barrel: new THREE.MeshStandardMaterial({ color: 0xc0392b, roughness: 0.5, metalness: 0.2, emissive: 0x3a1008, emissiveIntensity: 0.4 }),
+      barrel: std(0.5, 0.2),
       spike: std(0.55, 0.4),
     };
-    const win = canvasTex(64, 128, (g, w, h) => {
-      g.fillStyle = '#2c3340'; g.fillRect(0, 0, w, h);
-      for (let y = 0; y < h; y += 8) for (let x = 0; x < w; x += 8) {
-        const lit = hash((x + 3) * 13 + y * 7) > 0.42;
-        g.fillStyle = !lit ? '#12161e' : hash(x * 9 + y) > 0.75 ? '#ffb15e' : '#f3e2b4';
-        g.fillRect(x + 1, y + 1, 5, 5);
-      }
-    }, true);
-    this.mat.bldg = new THREE.MeshStandardMaterial({ color: 0xffffff, map: win, emissive: 0xffb060, emissiveMap: win, emissiveIntensity: 0.55, roughness: 0.82, metalness: 0.08 });
+    const aniso = Math.min(8, this.renderer.capabilities.getMaxAnisotropy() || 8);
+    const win = canvasTex(192, 256, paintFacade, true);
+    win.anisotropy = aniso;
+    this.mat.bldg = new THREE.MeshStandardMaterial({ color: 0xffffff, map: win, emissive: 0xffc080, emissiveMap: win, emissiveIntensity: 0.72, roughness: 0.78, metalness: 0.06 });
     this.mat.bldg.onBeforeCompile = (shader) => {
       shader.vertexShader = shader.vertexShader.replace('#include <uv_vertex>', `#include <uv_vertex>
         #ifdef USE_INSTANCING
-          vec2 _sc = vec2(max(0.35, length(instanceMatrix[0].xyz)), max(0.35, length(instanceMatrix[1].xyz))) * 0.16;
+          vec2 _sc = vec2(max(0.35, length(instanceMatrix[0].xyz)) * 0.22, max(0.35, length(instanceMatrix[1].xyz)) * 0.095);
           #ifdef USE_MAP
             vMapUv *= _sc;
           #endif
@@ -240,19 +350,22 @@ class World3D {
           #endif
         #endif`);
     };
-    const asphalt = canvasTex(128, 256, (g, w, h) => {
-      g.fillStyle = '#6d7682'; g.fillRect(0, 0, w, h);
-      for (let i = 0; i < 2500; i++) {
-        g.fillStyle = hash(i) > 0.5 ? 'rgba(255,255,255,.05)' : 'rgba(0,0,0,.12)';
-        g.fillRect(hash(i + 3) * w, hash(i + 9) * h, 2, 2);
-      }
-      g.fillStyle = '#d8d2c4';
-      for (let y = 8; y < h; y += 48) g.fillRect(w / 2 - 4, y, 8, 26);
-      g.fillStyle = '#c9a24a'; g.fillRect(10, 0, 4, h); g.fillRect(w - 14, 0, 4, h);
-    }, true);
-    this.mat.deck = new THREE.MeshStandardMaterial({ map: asphalt, roughness: 0.94, metalness: 0.02, color: 0xffffff });
+    const asphalt = canvasTex(256, 512, paintDeck, true);
+    asphalt.anisotropy = aniso;
+    this.mat.deck = new THREE.MeshStandardMaterial({ map: asphalt, roughness: 0.92, metalness: 0.04, color: 0xffffff });
+    const wood = canvasTex(128, 128, paintCrate, true);
+    wood.anisotropy = aniso;
+    this.mat.crate = new THREE.MeshStandardMaterial({ map: wood, roughness: 0.84, metalness: 0.02, color: 0xffffff });
+    const drum = canvasTex(128, 64, paintBarrel, true);
+    drum.anisotropy = aniso;
+    this.mat.barrel = new THREE.MeshStandardMaterial({ map: drum, color: 0xffffff, roughness: 0.46, metalness: 0.28, emissive: 0x3a1008, emissiveIntensity: 0.18 });
+    this.mat.trim = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.86, metalness: 0.12 });
+    this.mat.quay = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.94, metalness: 0.03 });
+    this.mat.quayLip = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.82, metalness: 0.05 });
+    this.mat.lamp = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
+    this.mat.glass = new THREE.MeshStandardMaterial({ color: 0x9fd4e8, roughness: 0.15, metalness: 0.55, emissive: 0x123040, emissiveIntensity: 0.35 });
     this.ringMat = new THREE.MeshBasicMaterial({ map: radialTex('rgba(90,190,255,.55)', 'rgba(40,120,255,0)'), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false });
-    this.blobMat = new THREE.MeshBasicMaterial({ map: radialTex('rgba(0,0,0,.45)', 'rgba(0,0,0,0)'), transparent: true, depthWrite: false });
+    this.blobMat = new THREE.MeshBasicMaterial({ map: radialTex('rgba(0,0,0,.7)', 'rgba(0,0,0,0)'), transparent: true, depthWrite: false });
     this.flashMat = new THREE.SpriteMaterial({ map: radialTex('#fff6d0', 'rgba(255,180,40,0)'), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false });
     this.flameMat = new THREE.SpriteMaterial({ map: radialTex('#ffd27a', 'rgba(255,60,0,0)'), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false });
   }
@@ -291,11 +404,15 @@ class World3D {
     const deckGeo = new THREE.PlaneGeometry(ROAD_W, SEG); deckGeo.rotateX(-Math.PI / 2);
     this.deck = this.pool(deckGeo, this.mat.deck, 12, false);
     this.deck.receiveShadow = true; this.deck.castShadow = false;
+    this.quay = this.pool(this.unit, this.mat.quay, 24, false);
+    this.quayLip = this.pool(this.unit, this.mat.quayLip, 24, false);
     this.steel = this.pool(this.unit, this.mat.steel, 220, true);
     this.cables = this.pool(this.cyl, this.mat.cable, 140, false);
 
     this.bldg = this.pool(this.unit, this.mat.bldg, 48, false);
-    this.signs = this.pool(this.unit, new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }), 32, false);
+    this.trim = this.pool(this.unit, this.mat.trim, 320, false);
+    this.lamps = this.pool(this.unit, this.mat.lamp, 80, false);
+    this.signs = this.pool(this.unit, new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }), 40, false);
     this.bSpecs = [];
     for (let i = 0; i < 48; i++) {
       const side = i % 2 ? 1 : -1;
@@ -389,13 +506,27 @@ class World3D {
     const cyl = new THREE.CylinderGeometry(0.28, 0.32, 0.72, 8);
     this.props = { wreck: [], spikes: [], crate: [], barrel: [] };
     const add = (kind, build, n) => { for (let i = 0; i < n; i++) { const g = build(); g.visible = false; this.scene.add(g); this.props[kind].push(g); } };
+    const wheel = new THREE.CylinderGeometry(0.22, 0.22, 0.16, 8);
+    wheel.rotateZ(Math.PI / 2);
+    const tire = this.mat.gun.clone();
+    tire.color.set('#1c1e22');
+    let wreckN = 0;
     add('wreck', () => {
       const g = new THREE.Group();
-      const body = new THREE.Mesh(this.unit, this.mat.car.clone());
-      body.scale.set(1.45, 0.5, 2.8); body.position.y = 0.5; body.castShadow = true;
-      const cab = new THREE.Mesh(this.unit, this.mat.car.clone());
-      cab.scale.set(1.2, 0.42, 1.2); cab.position.set(0, 0.95, -0.15); cab.castShadow = true;
-      g.add(body, cab); g.userData.body = body; return g;
+      const paint = this.mat.car.clone();
+      paint.color.set(['#8d4038', '#3a4660', '#6a5a3c', '#2c3138'][wreckN++ % 4]);
+      paint.roughness = 0.62;
+      const body = new THREE.Mesh(this.unit, paint);
+      body.scale.set(1.45, 0.48, 2.8); body.position.y = 0.46; body.castShadow = true;
+      const cab = new THREE.Mesh(this.unit, paint);
+      cab.scale.set(1.15, 0.4, 1.15); cab.position.set(0, 0.88, -0.2); cab.castShadow = true;
+      const glass = new THREE.Mesh(this.unit, this.mat.glass);
+      glass.scale.set(1.02, 0.26, 0.95); glass.position.set(0, 0.92, -0.22);
+      for (const wx of [-0.62, 0.62]) for (const wz of [-0.85, 0.75]) {
+        const w = new THREE.Mesh(wheel, tire);
+        w.position.set(wx, 0.22, wz); g.add(w);
+      }
+      g.add(body, cab, glass); g.userData.body = body; return g;
     }, 6);
     add('spikes', () => {
       const g = new THREE.Group();
@@ -566,7 +697,7 @@ class World3D {
 
   buildPost() {
     const pars = { type: this.renderer.capabilities.isWebGL2 ? THREE.HalfFloatType : THREE.UnsignedByteType, depthBuffer: false };
-    this.rt = new THREE.WebGLRenderTarget(2, 2, Object.assign({ depthBuffer: true }, { type: pars.type }));
+    this.rt = new THREE.WebGLRenderTarget(2, 2, { depthBuffer: true, samples: this.tier.msaa || 0, type: pars.type });
     this.rtB = new THREE.WebGLRenderTarget(2, 2, pars);
     this.rtH = new THREE.WebGLRenderTarget(2, 2, pars);
     for (const rt of [this.rt, this.rtB, this.rtH]) rt.texture.colorSpace = THREE.LinearSRGBColorSpace;
@@ -574,7 +705,7 @@ class World3D {
     this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2));
     this.quadScene = new THREE.Scene(); this.quadScene.add(this.quad);
     this.brightMat = new THREE.ShaderMaterial({
-      uniforms: { tDiffuse: { value: null }, uThreshold: { value: 0.62 } },
+      uniforms: { tDiffuse: { value: null }, uThreshold: { value: 0.8 } },
       vertexShader: QUAD_VS,
       fragmentShader: `uniform sampler2D tDiffuse; uniform float uThreshold; varying vec2 vUv;
         void main(){ vec3 c=texture2D(tDiffuse,vUv).rgb; float l=dot(c,vec3(0.2126,0.7152,0.0722)); gl_FragColor=vec4(c*smoothstep(uThreshold,uThreshold+0.45,l),1.0); }`,
@@ -590,9 +721,9 @@ class World3D {
     });
     this.compMat = new THREE.ShaderMaterial({
       uniforms: {
-        tDiffuse: { value: null }, tBloom: { value: null }, uBloom: { value: 0.6 }, uFlash: { value: 0 },
-        uFlashCol: { value: new THREE.Color('#fff') }, uVig: { value: 0.28 }, uContrast: { value: 1.06 },
-        uSat: { value: 1.14 }, uGrain: { value: 0 }, uTime: { value: 0 }, uAberr: { value: 0 }, uSlow: { value: 0 },
+        tDiffuse: { value: null }, tBloom: { value: null }, uBloom: { value: 0.4 }, uFlash: { value: 0 },
+        uFlashCol: { value: new THREE.Color('#fff') }, uVig: { value: 0.22 }, uContrast: { value: 1.12 },
+        uSat: { value: 1.16 }, uGrain: { value: 0 }, uTime: { value: 0 }, uAberr: { value: 0 }, uSlow: { value: 0 },
         uLift: { value: new THREE.Color('#9fd0dd') }, uGain: { value: new THREE.Color('#ffd2b0') },
       },
       vertexShader: QUAD_VS,
@@ -613,7 +744,7 @@ class World3D {
           float v = smoothstep(0.28, 1.15, length((uv-0.5)*vec2(1.05, 0.9)));
           c *= mix(1.0, 1.0-uVig, v);
           if (uGrain > 0.0) { float g=fract(sin(dot(uv*vec2(uTime*1.7,1.3), vec2(12.9898,78.233)))*43758.5453); c += (g-0.5)*uGrain; }
-          c = pow(max(c, 0.0), vec3(0.78)) * 1.06 + 0.012;
+          c = pow(max(c, 0.0), vec3(0.9)) * 1.04 + 0.004;
           c = mix(c, uFlashCol, clamp(uFlash, 0.0, 0.5));
           gl_FragColor = vec4(clamp(c,0.0,1.0), 1.0);
         }`,
@@ -627,9 +758,12 @@ class World3D {
     const h = this.canvas.clientHeight || window.innerHeight || 700;
     if (w < 2 || h < 2) return;
     const T = this.tier;
-    const dpr = Math.min(window.devicePixelRatio || 1, T.dpr);
+    const native = window.devicePixelRatio || 1;
+    const dpr = Math.min(Math.max(native, T.dpr), T.dprMax || T.dpr);
     let rw = Math.round(w * dpr), rh = Math.round(h * dpr);
     if (rw > T.cap) { const s = T.cap / rw; rw = Math.round(rw * s); rh = Math.round(rh * s); }
+    const msaa = T.msaa || 0;
+    if (this.rt.samples !== msaa) { this.rt.samples = msaa; this.rt.dispose(); }
     this.renderer.setPixelRatio(1);
     this.renderer.setSize(rw, rh, false);
     this.camera.aspect = w / h;
@@ -762,6 +896,21 @@ class World3D {
       this.setBox(this.deck, di++, 0, 0, -(D - distM), 1, 1, 1, _white);
     }
     this.commit(this.deck, di);
+    let qi = 0;
+    const quayColor = _col.set('#6a736e');
+    const lipColor = _colB.set('#8f8a80');
+    for (let i = 0; i < 8; i++) {
+      const D = base + (i - 2) * SEG + SEG / 2;
+      const z = -(D - distM);
+      for (const side of [-1, 1]) {
+        const x = side * (ROAD_W / 2 + 6.4);
+        this.setBox(this.quay, qi, x, -3.85, z, 13.2, 7.85, SEG + 0.4, quayColor);
+        this.setBox(this.quayLip, qi, x, 0.1, z, 13.2, 0.18, SEG + 0.4, lipColor);
+        qi++;
+      }
+    }
+    this.commit(this.quay, qi);
+    this.commit(this.quayLip, qi);
     let si = 0;
     const red = _col.set('#e04a38');
     const postStep = 2.5;
@@ -789,7 +938,25 @@ class World3D {
       this.setBox(this.steel, si++, -x, 4.2, z, 1.2, 23, 1.2, red);
       this.setBox(this.steel, si++, x, 4.2, z, 1.2, 23, 1.2, red);
       this.setBox(this.steel, si++, 0, 14.4, z, ROAD_W + 2.4, 1.05, 1.05, red);
+      if (si < 200) {
+        this.setBox(this.steel, si++, -x, 15.85, z, 1.7, 0.32, 1.7, _col.set('#d7dbe2'));
+        this.setBox(this.steel, si++, x, 15.85, z, 1.7, 0.32, 1.7, _col);
+        this.setBox(this.steel, si++, -x, 8.4, z, 1.45, 0.22, 1.45, _col.set('#8e2c22'));
+        this.setBox(this.steel, si++, x, 8.4, z, 1.45, 0.22, 1.45, _col);
+      }
     }
+    let li = 0;
+    for (let i = 0; i < 16 && li < 76; i++) {
+      const D = p0 + i * postStep * 2;
+      const z = -(D - distM);
+      if (z > 14 || z < -78) continue;
+      for (const side of [-1, 1]) {
+        const x = side * (ROAD_W / 2 - 0.02);
+        this.setBox(this.lamps, li++, x, 0.95, z, 0.07, 1.7, 0.07, _col.set('#241c16'));
+        this.setBox(this.lamps, li++, x, 1.82, z, 0.28, 0.1, 0.34, _col.set('#ffc56b'));
+      }
+    }
+    this.commit(this.lamps, li);
     this.commit(this.steel, si);
     let ci = 0;
     const cableY = (u) => 13.6 - Math.sin(u * Math.PI) * 11.1;
@@ -833,19 +1000,49 @@ class World3D {
     const span = 240;
     const base = Math.floor(distM / span) * span;
     const cap = this.tier.buildings;
-    let n = 0, sn = 0, fi = 0;
+    let n = 0, sn = 0, fi = 0, tn = 0;
+    const trim = (x, y, z, sx, sy, sz, color) => {
+      if (tn >= 310) return;
+      this.setBox(this.trim, tn++, x, y, z, sx, sy, sz, color);
+    };
     for (let i = 0; i < cap; i++) {
       const s = this.bSpecs[i];
       for (const extra of [0, span]) {
         if (n >= 48) break;
         const D = base + (s.z0 % span) + extra - 24;
         const z = -(D - distM);
-        if (z > 22 || z < -190) continue;
+        // Drop buildings whose near face has reached the camera. A block at the
+        // lens becomes a slab cut by the screen edge.
+        if (z + s.d * 0.5 > 1.05 || z < -175) continue;
         _col.set(s.tint);
         this.setBox(this.bldg, n++, s.x, s.h / 2, z, s.w, s.h, s.d, _col);
-        if (s.sign && sn < 32) {
-          const sx = s.x - Math.sign(s.x) * (s.w / 2 + 0.08);
-          this.setBox(this.signs, sn++, sx, s.h * 0.62, z, 0.12, 0.42 + hash(i) * 0.5, 1.3 + hash(i + 3), _colB.set(s.signCol));
+        const side = Math.sign(s.x) || 1;
+        _col.set('#5e6568');
+        trim(s.x, 0.55, z, s.w * 1.14, 1.15, s.d * 1.14, _col);
+        _col.set('#161412');
+        _colB.set(s.tint);
+        _col.lerp(_colB, 0.22);
+        trim(s.x, s.h + 0.24, z, s.w * 1.06, 0.46, s.d * 1.06, _col);
+        _col.set(s.tint).multiplyScalar(0.82);
+        trim(s.x, s.h - 0.02, z, s.w * 1.12, 0.18, s.d * 1.12, _col);
+        trim(s.x - side * (s.w * 0.5 + 0.07), 1.2, z, 0.14, 2.3, Math.max(0.8, s.d * 0.86), _col.set('#23262c'));
+        if (hash(i + 11) > 0.42) {
+          const ax = s.x + (hash(i + 12) - 0.5) * s.w * 0.35;
+          trim(ax, s.h + 0.95, z, 0.07, 1.15, 0.07, _col.set('#1a1a1a'));
+          trim(ax, s.h + 1.55, z, 0.26, 0.07, 0.26, _col.set('#e6e6ea'));
+        } else if (hash(i + 15) > 0.35) {
+          trim(s.x + (hash(i + 16) - 0.5) * s.w * 0.3, s.h + 0.62, z, Math.max(0.5, s.w * 0.28), 0.42, Math.max(0.45, s.d * 0.26), _col.set('#3e4450'));
+        }
+        if (hash(i + 17) > 0.5) {
+          trim(s.x - side * (s.w * 0.5 + 0.42), 2.55, z, 0.85, 0.08, Math.min(2.4, s.d * 0.62), _col.set(s.signCol));
+        }
+        if (s.sign && sn < 36) {
+          const sx = s.x - side * (s.w * 0.5 + 0.1);
+          const sh = 0.55 + hash(i + 4) * 0.45;
+          const sw = 1.05 + hash(i + 3) * 0.7;
+          const sy = Math.max(3.4, s.h * (0.42 + hash(i + 8) * 0.28));
+          this.setBox(this.signs, sn++, sx, sy, z, 0.18, sh + 0.22, sw + 0.22, _col.set('#12141a'));
+          this.setBox(this.signs, sn++, sx - side * 0.08, sy, z, 0.08, sh, sw, _colB.set(s.signCol));
         }
         if (s.fire && fi < this.tier.fires) {
           this.fires[fi].position.set(s.x, s.h + 0.4, z);
@@ -859,6 +1056,7 @@ class World3D {
       }
     }
     this.commit(this.bldg, n);
+    this.commit(this.trim, tn);
     this.commit(this.signs, sn);
     for (let i = fi; i < 4; i++) { this.fires[i].intensity = 0; this.flames[i].visible = false; }
   }
@@ -988,7 +1186,7 @@ class World3D {
       this.burst(p.x, 1.1, p.z, '#9ccc65', it.type === 'brute' ? 16 : 8, it.type === 'brute' ? 4 : 2.4);
       if (this.dead.length > 24) this.dead.shift();
     }
-    const dieFor = useCast ? 1.15 : 0.6;
+    const dieFor = useCast ? 1.45 : 0.6;
     let di = 0;
     for (const d of this.dead) {
       d.t += gdt || realDt;
@@ -1096,6 +1294,11 @@ class World3D {
   }
 
   updateGates(game) {
+    if (this.review) {
+      this.commit(this.gFrame, 0); this.commit(this.gPane, 0); this.commit(this.gGlow, 0);
+      for (const lab of this.gateLabels) lab.spr.visible = false;
+      return;
+    }
     let fi = 0, pi = 0, gi = 0, li = 0;
     const items = game.items || [];
     for (const it of items) {
@@ -1146,6 +1349,11 @@ class World3D {
   }
 
   updateProps(game) {
+    if (this.review) {
+      for (const k of Object.keys(this.props)) for (const g of this.props[k]) g.visible = false;
+      for (const lab of this.propLabels) lab.spr.visible = false;
+      return;
+    }
     const used = { wreck: 0, spikes: 0, crate: 0, barrel: 0 };
     let li = 0;
     for (const it of game.items || []) {
@@ -1181,6 +1389,11 @@ class World3D {
   }
 
   updateTexts(game) {
+    if (this.review) {
+      this.badge.spr.visible = false;
+      for (const lab of this.popLabels) lab.spr.visible = false;
+      return;
+    }
     const n = game.squad || 0;
     const key = 'b' + n + ':' + this.fontGen;
     if (this.badge.key !== key) { paintBadge(this.badge, n); this.badge.key = key; }
@@ -1305,6 +1518,19 @@ class World3D {
       this.camera.position.y += (runRandom() - 0.5) * sh * 0.65;
     }
     this.camera.lookAt(this.curLook);
+    if (this.review) {
+      const portrait = this.camera.aspect < 0.95;
+      const pos = portrait ? [0, 5.1, 8.2] : [0, 1.9, 11.2];
+      const look = portrait ? [0, 0.85, 0.2] : [0.15, 1.15, 0];
+      this.camera.position.set(pos[0], pos[1], pos[2]);
+      this.camera.lookAt(look[0], look[1], look[2]);
+      const fov = portrait ? 50 : 38;
+      if (this.camera.fov !== fov) { this.camera.fov = fov; this.camera.updateProjectionMatrix(); }
+      this.sun.position.set(2.2, 7.5, 6.5);
+      this.sun.target.position.set(0, 1.1, 0);
+      this.sun.target.updateMatrixWorld();
+      return;
+    }
     const steer = ((game.targetX || game.px) - game.px) / 160;
     this.camera.rotateZ(-steer * 0.05);
     const fov = 66 + h * 6 + k * 10 + (slow ? -6 : 0) + (boss ? 4 : 0);
@@ -1336,7 +1562,7 @@ class World3D {
     u.uTime.value = this.time;
     u.uBloom.value = this.tier.bloom;
     u.uGrain.value = this.reduce ? 0 : this.tier.grain;
-    u.uVig.value = 0.3 + ((game.slowMo || 0) > 0 ? 0.1 : 0);
+    u.uVig.value = 0.22 + ((game.slowMo || 0) > 0 ? 0.1 : 0);
     u.uSlow.value = (game.slowMo || 0) > 0 ? 1 : 0;
     u.uAberr.value = Math.min(0.012, (game.shake || 0) * 0.00045);
     u.uFlash.value = Math.min(0.5, game.flashA || 0);
