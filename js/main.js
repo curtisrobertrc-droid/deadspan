@@ -6,13 +6,13 @@ import { Payments } from './payments.js';
 import { setSound, setAdMute, setFocusMute, setSfxVolume, setMusicVolume, unlockAudio, startMusic, SFX } from './audio.js?v5';
 onAdMute(setAdMute);
 await initPortal();
-import { Game, fmt, levelInfo, ENDLESS } from './game.js?v19';
+import { Game, fmt, levelInfo, ENDLESS, themeName } from './game.js?v21';
 import { createCoach, readSeen, shouldShowCoach } from './coach.js?v1';
 import { isArcadeContext, detectPlatform, loadWordBank, loadProfile, saveProfile, currentWords, ensureNickname, nicknameOf, AVATARS, scoreOf, fmtScore, recordLocal, fetchScores, submitScore, notifyParent, isoWeek, parseWords } from './arcade.js?v3';
 import { londonKey, planFor, createRun, firstSpawns, loadDaily, saveDaily, beginAttempt, commitScored, currentStreak, coinRoom, noteCoins } from './daily.js?v1';
 import { clampScore, challengeText, parseChallengeParam, isListNickname, uniqueNicknameForScore, bannerText, rankOnBoard, drawScoreCard, scoreCardFile, channelHref } from './challenge.js?v1';
 import { loadAssets } from './assets.js?v8';
-import { createMeta } from './meta.js?v13';
+import { createMeta } from './meta.js?v14';
 import { CATALOG, CATS, applyTo } from './catalog.js?v9';
 
 initPlatform();
@@ -61,11 +61,29 @@ let mode = 'campaign';
 const game = new Game($('#cv'), {
   onTick: g => {
     coach.tick(g);
+    const squadN = $('#hudSquadN');
+    if (squadN && squadN.textContent !== String(g.squad || 0)) {
+      squadN.textContent = String(g.squad || 0);
+      squadN.parentElement.classList.remove('pop');
+      void squadN.parentElement.offsetWidth;
+      squadN.parentElement.classList.add('pop');
+    }
+    const goal = $('#hudGoal');
+    if (goal) {
+      const text = g.state === 'play' && g.mission && !g.endless ? 'GOAL · ' + g.mission.detail
+        : g.state === 'play' && g.endless && !g.dailyPlan ? 'ENDLESS · survive the next wave'
+        : '';
+      goal.hidden = !text;
+      if (text) goal.textContent = text;
+    }
     const bb = $('#bossBar');
     if (bb) {
       const on = g.boss && g.boss.active && !g.boss.dead;
       bb.hidden = !on;
-      if (on) { const fill = $('#bossBarFill'); if (fill) fill.style.width = (100 * Math.max(0, g.boss.hp / g.boss.max)).toFixed(1) + '%'; }
+      if (on) {
+        const fill = $('#bossBarFill'); if (fill) fill.style.width = (100 * Math.max(0, g.boss.hp / g.boss.max)).toFixed(1) + '%';
+        const name = bb.querySelector('b'); if (name) name.textContent = (g.bossLook && g.bossLook.name) || 'BRIDGE BOSS';
+      }
     }
     const practice = $('#hudPractice'), mod = $('#hudMod');
     if (g.dailyPlan) {
@@ -114,7 +132,7 @@ const net = {
 };
 const CAT_BY_ID = Object.fromEntries(CATALOG.map(i => [i.id, i]));
 const meta = createMeta({ portal: IS_PORTAL, getS: () => S, persist, game: 'deadspan', catalog: CATALOG, cats: CATS, toast: m => toast(m), fmt, sfx: () => SFX.coin(),
-  apply: eq => applyTo(game, eq, CAT_BY_ID), net, refresh: () => refresh(), modes: [['campaign', '🌉 Campaign'], ['endless', '∞ Endless']],
+  apply: eq => applyTo(game, eq, CAT_BY_ID), net, refresh: () => refresh(), onRender: () => requestAnimationFrame(fitFrames), modes: [['campaign', '🌉 Campaign'], ['endless', '∞ Endless']],
   metricLabel: (v, m) => m === 'endless' ? `Wave ${Math.floor(v / 10000)} · ${fmtDist((v % 10000) * 10)}` : `Lv ${Math.floor(v / 10000)} · ${fmt(v % 10000)} pts` });
 if (DEVOK) window.__meta = meta;
 
@@ -159,11 +177,39 @@ async function play(m) {
   gameplay(true);
 }
 
+function fitFrames() {
+  const panels = [];
+  const menu = document.querySelector('#menu.on');
+  if (menu) panels.push(menu);
+  const card = document.querySelector('#result.on .card');
+  if (card) panels.push(card);
+  document.querySelectorAll('.modal.on .sheet').forEach(el => panels.push(el));
+  const pause = document.querySelector('#pauseOv.on .pauseCard');
+  if (pause) panels.push(pause);
+  for (const el of panels) {
+    const modal = el.classList.contains('sheet') || el.classList.contains('pauseCard') || el.classList.contains('card');
+    if (modal) { el.style.maxHeight = 'none'; el.style.overflow = 'visible'; el.style.animation = 'none'; }
+    el.style.zoom = '';
+    const parent = el.parentElement || document.body;
+    const availH = Math.max(1, (el.id === 'menu' ? el.clientHeight : parent.clientHeight) - (el.id === 'menu' ? 0 : 8));
+    const availW = Math.max(1, (el.id === 'menu' ? el.clientWidth : parent.clientWidth) - (el.id === 'menu' ? 0 : 8));
+    const h = el.scrollHeight, w = Math.max(el.offsetWidth, el.scrollWidth);
+    const s = Math.min(1, availH / Math.max(1, h), availW / Math.max(1, w));
+    if (s < 0.985) el.style.zoom = Math.max(0.45, s).toFixed(3);
+    if (parent.classList.contains('modal') || parent.id === 'pauseOv' || parent.id === 'result') {
+      parent.style.alignItems = 'center';
+      parent.style.justifyContent = 'center';
+    }
+  }
+}
 function show(id) {
   for (const el of document.querySelectorAll('.screen')) el.classList.toggle('on', el.id === id);
   document.body.classList.toggle('playing', id === 'hud');
   if (id !== 'hud') { const po = $('#pauseOv'); if (po) po.classList.remove('on'); game.steer = 0; coach.dismiss(); }
+  requestAnimationFrame(fitFrames);
 }
+window.addEventListener('resize', () => requestAnimationFrame(fitFrames));
+document.addEventListener('click', () => requestAnimationFrame(fitFrames));
 function replayCoach() {
   const settings = $('#settings'); if (settings) settings.classList.remove('on');
   if ($('#hud').classList.contains('on') && (game.state === 'play' || game.state === 'paused')) {
@@ -204,7 +250,10 @@ const dailyAmount = () => { const st = S.daily.last === yesterday() ? S.daily.st
 function refresh() {
   $('#menuLevel').textContent = S.level;
   $('#menuCoins').textContent = fmt(S.coins);
-  $('#menuBoss').textContent = levelInfo(S.level).boss ? '☠ BOSS LEVEL' : `Boss in ${5 - (S.level % 5)} level${5 - (S.level % 5) === 1 ? '' : 's'}`;
+  const bossIn = 5 - (S.level % 5 || 5);
+  $('#menuBoss').textContent = levelInfo(S.level).boss ? '☠ ' + themeName(S.level) : `${themeName(S.level)} · boss in ${bossIn}`;
+  const build = $('#menuBuild');
+  if (build) build.textContent = `Start with ${startSquad()} · fire Lv ${S.up.rate} · damage Lv ${S.up.dmg}`;
   $('#dailyDot').style.display = dailyReady() ? 'block' : 'none';
   if (typeof meta !== 'undefined') $('#passDot').style.display = meta.claimable() ? 'block' : 'none';
   const icon = $('#btnSound'); if (icon) icon.textContent = S.sound === false ? '🔇' : '🔊';
@@ -286,13 +335,14 @@ async function showResult(r) {
   $('#resTitle').textContent = r.win ? (levelInfo(r.L).boss ? 'BOSS DOWN!' : 'BRIDGE CLEARED!') : 'OVERRUN!';
   $('#resTitle').className = r.win ? 'win' : 'lose';
   if (r.win && levelInfo(r.L).boss) happytime();
-  $('#resSub').textContent = r.win ? `Level ${r.L} · ${r.kills} zombies · peak squad ${fmt(r.peak)}` : `Level ${r.L} · ${Math.round(r.progress * 100)}% across · ${r.kills} zombies`;
+  const goalBit = r.mission ? (r.mission.ok ? ` · Goal complete${r.mission.bonus ? ' +' + r.mission.bonus : ''}` : ' · Goal missed') : '';
+  $('#resSub').textContent = (r.win ? `Level ${r.L} · ${r.kills} zombies · peak squad ${fmt(r.peak)}` : `Level ${r.L} · ${Math.round(r.progress * 100)}% across · ${r.kills} zombies`) + goalBit;
   $('#resCoins').textContent = '+' + fmt(r.coins);
   const shown = presentScore(r);
   // bank coins straight away (closing the app on this screen used to lose them); a revive only banks the new coins
   const earned = Math.max(0, r.coins - (game.banked || 0)); game.banked = r.coins;
   // season XP + personal best / leaderboard (score = levels cleared x10000 + run points)
-  meta.addXp(r.kills * 0.6 + (r.win ? 40 + r.L * 2 : 10));
+  meta.addXp(r.kills * 0.6 + (r.win ? 40 + r.L * 2 : 10) + (r.mission && r.mission.ok ? 24 + r.L * 3 : 0));
   const cleared = r.win ? r.L : r.L - 1, pts = Math.min(9999, r.kills * 3 + (r.peak || 0));
   if (cleared > 0 && IS_PORTAL) portalScore(cleared * 10000 + pts);
   if (cleared > 0) meta.recordRun(cleared * 10000 + pts, cleared, { kills: r.kills, win: r.win, dur: Math.round(game.t - (game.runT0 || 0)), ref: refBy() });
@@ -674,6 +724,7 @@ function paintNick() {
   if (name) name.textContent = nicknameOf(p);
   if (av) av.textContent = p.avatar || '';
 }
+let nickPage = 0;
 function renderPicker() {
   const box = $('#nickPick'); if (!box) return;
   box.hidden = false; box.replaceChildren();
@@ -699,9 +750,14 @@ function renderPicker() {
   }
   box.appendChild(avs);
   const cols = document.createElement('div'); cols.className = 'nickcols';
+  const pageSize = 5;
+  const pages = Math.max(words.adjectives.length, words.nouns.length);
+  const pageCount = Math.max(1, Math.ceil(pages / pageSize));
+  nickPage = Math.max(0, Math.min(nickPage, pageCount - 1));
   for (const kind of ['adjectives', 'nouns']) {
     const col = document.createElement('div');
-    for (const w of words[kind]) {
+    const slice = words[kind].slice(nickPage * pageSize, nickPage * pageSize + pageSize);
+    for (const w of slice) {
       const b = document.createElement('button'); b.type = 'button'; b.textContent = w;
       if (w === p[kind === 'adjectives' ? 'adj' : 'noun']) b.className = 'on';
       b.onclick = () => {
@@ -714,6 +770,15 @@ function renderPicker() {
     cols.appendChild(col);
   }
   box.appendChild(cols);
+  if (pageCount > 1) {
+    const more = document.createElement('div'); more.className = 'pager';
+    const prev = document.createElement('button'); prev.type = 'button'; prev.textContent = 'Prev'; prev.disabled = nickPage <= 0;
+    const mid = document.createElement('button'); mid.type = 'button'; mid.textContent = (nickPage + 1) + ' / ' + pageCount; mid.disabled = true;
+    const next = document.createElement('button'); next.type = 'button'; next.textContent = 'Next'; next.disabled = nickPage >= pageCount - 1;
+    prev.onclick = () => { nickPage--; renderPicker(); };
+    next.onclick = () => { nickPage++; renderPicker(); };
+    more.append(prev, mid, next); box.appendChild(more);
+  }
   if (words.source === 'fallback') {
     const note = document.createElement('p'); note.className = 'note';
     note.textContent = 'Using the offline word list. Names are still picked from the list, never typed.';
@@ -751,7 +816,7 @@ async function loadBoard() {
     return;
   }
   const mineName = nicknameOf(p);
-  data.entries.forEach((e, i) => {
+  data.entries.slice(0, 5).forEach((e, i) => {
     if (!e || typeof e !== 'object') return;
     const row = document.createElement('div'); row.className = 'lbr' + (e.nickname === mineName ? ' me' : '');
     const rk = document.createElement('span'); rk.className = 'rk'; rk.textContent = String(i + 1);
@@ -795,7 +860,7 @@ $('#btnPlay').onclick = () => play();
 $('#btnEndless').onclick = () => play('endless');
 const dailyRunBtn = $('#btnDailyRun');
 if (dailyRunBtn) dailyRunBtn.onclick = () => play('daily');
-$('#btnShop').onclick = () => { refresh(); $('#shop').classList.add('on'); };
+$('#btnShop').onclick = () => { refresh(); $('#shop').classList.add('on'); requestAnimationFrame(fitFrames); };
 $('#btnDaily').onclick = openDaily;
 $('#btnInvite').onclick = () => { if (ARCADE) return; openInvite(); };
 const menuChallenge = $('#btnChallenge');

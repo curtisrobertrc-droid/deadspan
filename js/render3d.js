@@ -5,7 +5,7 @@
 // shadows stay under a few dozen draw calls via instancing, with low/medium/high tiers.
 import * as THREE from '../vendor/three.module.js?v1';
 import { setMood, SFX } from './audio.js?v5';
-import { loadCast } from './actors.js?v6';
+import { loadCast } from './actors.js?v7';
 import { runRandom } from './daily.js?v1';
 
 const ROAD_L = 48, ROAD_R = 352, ROAD_C = 200;
@@ -287,7 +287,7 @@ class World3D {
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.setClearColor(0x000000, 1);
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(66, 1, 0.12, 420);
+    this.camera = new THREE.PerspectiveCamera(52, 1, 0.25, 280);
     this.scene.add(this.camera);
     this.unit = new THREE.BoxGeometry(1, 1, 1);
     this.flat = new THREE.PlaneGeometry(1, 1); this.flat.rotateX(-Math.PI / 2);
@@ -352,7 +352,7 @@ class World3D {
     };
     const asphalt = canvasTex(256, 512, paintDeck, true);
     asphalt.anisotropy = aniso;
-    this.mat.deck = new THREE.MeshStandardMaterial({ map: asphalt, roughness: 0.92, metalness: 0.04, color: 0xffffff });
+    this.mat.deck = new THREE.MeshStandardMaterial({ map: asphalt, roughness: 0.92, metalness: 0.04, color: 0xffffff, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 2 });
     const wood = canvasTex(128, 128, paintCrate, true);
     wood.anisotropy = aniso;
     this.mat.crate = new THREE.MeshStandardMaterial({ map: wood, roughness: 0.84, metalness: 0.02, color: 0xffffff });
@@ -390,7 +390,7 @@ class World3D {
     this.sun.shadow.camera.near = 1; this.sun.shadow.camera.far = 70;
     this.sun.shadow.camera.left = -16; this.sun.shadow.camera.right = 16;
     this.sun.shadow.camera.top = 16; this.sun.shadow.camera.bottom = -16;
-    this.sun.shadow.bias = -0.00035; this.sun.shadow.normalBias = 0.045;
+    this.sun.shadow.bias = -0.00045; this.sun.shadow.normalBias = 0.07;
     this.scene.add(this.ambient, this.hemi, this.sun, this.sun.target);
     this.fires = [];
     for (let i = 0; i < 4; i++) {
@@ -678,7 +678,11 @@ class World3D {
     return pts;
   }
 
-  dressBoss() {
+  dressBoss() { this.paintBoss(null); }
+  paintBoss(look) {
+    const cloth = (look && look.cloth) || '#3a2458';
+    const skin = (look && look.skin) || '#6e9b4f';
+    const pants = (look && look.pants) || '#241628';
     const r = this.bossRig;
     const paint = (mesh, src, color, em) => {
       mesh.material = src.clone();
@@ -686,13 +690,14 @@ class World3D {
       if (em) { mesh.material.emissive = new THREE.Color(em); mesh.material.emissiveIntensity = 0.35; }
       mesh.castShadow = true; mesh.receiveShadow = true;
     };
-    paint(r.torso, this.mat.zcloth, '#3a2458', '#1a1020');
-    paint(r.head, this.mat.zskin, '#6e9b4f', '#1a3010');
+    paint(r.torso, this.mat.zcloth, cloth, '#1a1020');
+    paint(r.head, this.mat.zskin, skin, '#1a3010');
+    paint(r.armLm, this.mat.zskin, skin); paint(r.armRm, this.mat.zskin, skin);
+    paint(r.legLm, this.mat.pants, pants); paint(r.legRm, this.mat.pants, pants);
     paint(r.face, this.mat.eye, '#ff2a2a', '#ff1a1a');
-    paint(r.armLm, this.mat.zskin, '#6e9b4f'); paint(r.armRm, this.mat.zskin, '#6e9b4f');
-    paint(r.legLm, this.mat.pants, '#241628'); paint(r.legRm, this.mat.pants, '#241628');
     paint(r.gun, this.mat.gun, '#1a1a1a');
     r.root.visible = false;
+    this._bossKey = look && look.id || '';
   }
 
   buildPost() {
@@ -725,15 +730,23 @@ class World3D {
         uFlashCol: { value: new THREE.Color('#fff') }, uVig: { value: 0.22 }, uContrast: { value: 1.12 },
         uSat: { value: 1.16 }, uGrain: { value: 0 }, uTime: { value: 0 }, uAberr: { value: 0 }, uSlow: { value: 0 },
         uLift: { value: new THREE.Color('#9fd0dd') }, uGain: { value: new THREE.Color('#ffd2b0') },
+        uTexel: { value: new THREE.Vector2(1 / 1280, 1 / 720) },
       },
       vertexShader: QUAD_VS,
       fragmentShader: `
         uniform sampler2D tDiffuse, tBloom; uniform float uBloom, uFlash, uVig, uContrast, uSat, uGrain, uTime, uAberr, uSlow;
-        uniform vec3 uFlashCol, uLift, uGain; varying vec2 vUv;
+        uniform vec3 uFlashCol, uLift, uGain; uniform vec2 uTexel; varying vec2 vUv;
+        float luma(vec3 c){ return dot(c, vec3(0.299, 0.587, 0.114)); }
         void main(){
           vec2 uv=vUv; vec3 c;
           if (uAberr > 0.0002) { vec2 d=(uv-0.5)*uAberr; c.r=texture2D(tDiffuse,uv+d).r; c.g=texture2D(tDiffuse,uv).g; c.b=texture2D(tDiffuse,uv-d).b; }
           else c=texture2D(tDiffuse,uv).rgb;
+          vec3 n=texture2D(tDiffuse,uv+vec2(0.0,uTexel.y)).rgb;
+          vec3 s=texture2D(tDiffuse,uv-vec2(0.0,uTexel.y)).rgb;
+          vec3 e=texture2D(tDiffuse,uv+vec2(uTexel.x,0.0)).rgb;
+          vec3 w=texture2D(tDiffuse,uv-vec2(uTexel.x,0.0)).rgb;
+          float edge=abs(luma(n)-luma(s))+abs(luma(e)-luma(w));
+          c=mix(c,(n+s+e+w)*0.25,clamp(edge*1.7,0.0,0.45));
           c += texture2D(tBloom, uv).rgb * uBloom;
           c = clamp((c*(2.51*c+0.03))/(c*(2.43*c+0.59)+0.14), 0.0, 1.0);
           c = (c-0.5)*uContrast+0.5;
@@ -769,6 +782,7 @@ class World3D {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.rt.setSize(rw, rh);
+    if (this.compMat) this.compMat.uniforms.uTexel.value.set(1 / rw, 1 / rh);
     const bw = Math.max(2, rw >> 1), bh = Math.max(2, rh >> 1);
     this.rtB.setSize(bw, bh); this.rtH.setSize(bw, bh);
     this.rw = rw; this.rh = rh;
@@ -846,6 +860,7 @@ class World3D {
     if (mode !== 'auto') this.applyTier(mode);
     else if (this.fpsAcc >= 1) { this.fpsAcc = 0; this.considerFps(game.fps || 60, 'auto'); }
     if (!this.rw) this.resize();
+    if (game.bossLook && this._bossKey !== game.bossLook.id) this.paintBoss(game.bossLook);
     this.applyBiome(game);
     this.updateBridge(game);
     this.updateCity(game);
@@ -893,7 +908,7 @@ class World3D {
     let di = 0;
     for (let i = 0; i < 10; i++) {
       const D = base + (i - 2) * SEG + SEG / 2;
-      this.setBox(this.deck, di++, 0, 0, -(D - distM), 1, 1, 1, _white);
+      this.setBox(this.deck, di++, 0, 0.03 + (i % 2) * 0.01, -(D - distM), 1, 1, 1.012, _white);
     }
     this.commit(this.deck, di);
     let qi = 0;
@@ -903,9 +918,9 @@ class World3D {
       const D = base + (i - 2) * SEG + SEG / 2;
       const z = -(D - distM);
       for (const side of [-1, 1]) {
-        const x = side * (ROAD_W / 2 + 6.4);
-        this.setBox(this.quay, qi, x, -3.85, z, 13.2, 7.85, SEG + 0.4, quayColor);
-        this.setBox(this.quayLip, qi, x, 0.1, z, 13.2, 0.18, SEG + 0.4, lipColor);
+        const x = side * (ROAD_W / 2 + 6.55);
+        this.setBox(this.quay, qi, x, -3.9, z, 12.7, 7.7, SEG * 0.98, quayColor);
+        this.setBox(this.quayLip, qi, x, 0.18, z, 12.7, 0.2, SEG * 0.98, lipColor);
         qi++;
       }
     }
@@ -926,8 +941,8 @@ class World3D {
       const z = -(D - distM);
       this.setBox(this.steel, si++, -ROAD_W / 2, 1.38, z, 0.14, 0.1, SEG, red);
       this.setBox(this.steel, si++, ROAD_W / 2, 1.38, z, 0.14, 0.1, SEG, red);
-      this.setBox(this.steel, si++, -ROAD_W / 2 + 0.15, 0.14, z, 0.36, 0.22, SEG, _colB.set('#9a341f'));
-      this.setBox(this.steel, si++, ROAD_W / 2 - 0.15, 0.14, z, 0.36, 0.22, SEG, _colB);
+      this.setBox(this.steel, si++, -ROAD_W / 2 + 0.15, 0.22, z, 0.32, 0.2, SEG * 0.98, _colB.set('#9a341f'));
+      this.setBox(this.steel, si++, ROAD_W / 2 - 0.15, 0.22, z, 0.32, 0.2, SEG * 0.98, _colB);
     }
     const span = 58;
     const t0 = Math.floor(distM / span) * span - span;
@@ -1001,9 +1016,10 @@ class World3D {
     const base = Math.floor(distM / span) * span;
     const cap = this.tier.buildings;
     let n = 0, sn = 0, fi = 0, tn = 0;
+    let visK = 1;
     const trim = (x, y, z, sx, sy, sz, color) => {
-      if (tn >= 310) return;
-      this.setBox(this.trim, tn++, x, y, z, sx, sy, sz, color);
+      if (tn >= 310 || visK < 0.05) return;
+      this.setBox(this.trim, tn++, x, y * visK, z, sx, sy * visK, sz, color);
     };
     for (let i = 0; i < cap; i++) {
       const s = this.bSpecs[i];
@@ -1013,9 +1029,12 @@ class World3D {
         const z = -(D - distM);
         // Drop buildings whose near face has reached the camera. A block at the
         // lens becomes a slab cut by the screen edge.
-        if (z + s.d * 0.5 > 1.05 || z < -175) continue;
+        const nearFace = z + s.d * 0.5;
+        if (nearFace > 4.2 || z < -175) continue;
+        const vis = nearFace > 1.6 ? clamp((4.2 - nearFace) / 2.6, 0.04, 1) : 1;
+        visK = vis;
         _col.set(s.tint);
-        this.setBox(this.bldg, n++, s.x, s.h / 2, z, s.w, s.h, s.d, _col);
+        this.setBox(this.bldg, n++, s.x, s.h * vis / 2, z, s.w, s.h * vis, s.d, _col);
         const side = Math.sign(s.x) || 1;
         _col.set('#5e6568');
         trim(s.x, 0.55, z, s.w * 1.14, 1.15, s.d * 1.14, _col);
@@ -1079,7 +1098,7 @@ class World3D {
       { tw: 0.42, th: 0.5, gw: 0.06, gh: 0.06, gd: 0.42 },
     ];
     const wname = game.weapon && game.weapon.name;
-    if (!useCast && game.squad > 0 && game.state !== 'end') {
+    if (!useCast && game.squad > 0 && game.state === 'play') {
       const turn = clamp(Math.abs((game.targetX || game.px) - game.px) / 80, 0, 1);
       const spreadK = 1.85 - turn * 0.55 + Math.sin(this.time * 1.6) * 0.04;
       const R = (game.squadR ? game.squadR() : 18) * spreadK;
@@ -1397,7 +1416,7 @@ class World3D {
     const n = game.squad || 0;
     const key = 'b' + n + ':' + this.fontGen;
     if (this.badge.key !== key) { paintBadge(this.badge, n); this.badge.key = key; }
-    this.badge.spr.visible = n > 0 && game.state !== 'end';
+    this.badge.spr.visible = n > 0 && game.state === 'play';
     const px = (game.px - ROAD_C) * SCALE;
     this.badge.spr.position.set(px, 2.15, 0.85);
     const bw = 1.15 + String(Math.floor(n)).length * 0.38;
@@ -1492,19 +1511,23 @@ class World3D {
     const h = this.hordeT > 0 ? this.hordeT / 1.5 : 0;
     const boss = game.boss && game.boss.active && !game.boss.dead;
     const slow = (game.slowMo || 0) > 0;
-      const chaseY = 5.15 + h * 2.4 + (boss ? 1.6 : 0) + (slow ? 0.4 : 0);
-    const chaseZ = 8.4 + h * 2.8 + (boss ? 2.4 : 0);
-    const lookZ = -14 - h * 6 - (boss ? 5 : 0);
+    const aspect = this.camera.aspect || 1;
+    const wide = aspect >= 1.15;
+    const tall = aspect < 0.9;
+    const chaseY = (wide ? 2.2 : tall ? 2.7 : 2.35) + h * 0.7 + (boss ? 0.55 : 0) + (slow ? 0.18 : 0);
+    const chaseZ = (wide ? 3.85 : tall ? 5.1 : 4.2) + h * 0.8 + (boss ? 0.8 : 0);
+    const lookZ = (wide ? -4.8 : -6.2) - h * 1.6 - (boss ? 1.8 : 0);
+    const lookY = wide ? 0.7 : 0.85;
     const menu = game.state !== 'play';
     let desired, look;
     if (menu && this.intro <= 0) {
       const bob = this.reduce ? 0 : Math.sin(this.time * 0.35);
-      desired = _a.set(Math.sin(this.time * 0.18) * 1.4, 5.4 + bob * 0.35, 9.2);
-      look = _b.set(0, 1.1, -18);
+      desired = _a.set(Math.sin(this.time * 0.18) * 0.55, (wide ? 3.15 : 3.9) + bob * 0.18, wide ? 5.7 : 6.9);
+      look = _b.set(0, 1.05, wide ? -8.2 : -11);
     } else {
       const e = k * k;
-      desired = _a.set(this.camX * 0.92, chaseY * (1 - e) + 22 * e, chaseZ * (1 - e) + 16 * e);
-      look = _b.set(this.camX * 0.25 * (1 - e), 1.15 * (1 - e) + 8 * e, lookZ * (1 - e) - 30 * e);
+      desired = _a.set(this.camX * 0.92, chaseY * (1 - e) + 14 * e, chaseZ * (1 - e) + 11 * e);
+      look = _b.set(this.camX * 0.4 * (1 - e), lookY * (1 - e) + 5 * e, lookZ * (1 - e) - 18 * e);
     }
     const slerp = 1 - Math.pow(0.0008, dt);
     if (this._snap) { this.curPos.copy(desired); this.curLook.copy(look); this._snap = false; }
@@ -1533,7 +1556,8 @@ class World3D {
     }
     const steer = ((game.targetX || game.px) - game.px) / 160;
     this.camera.rotateZ(-steer * 0.05);
-    const fov = 66 + h * 6 + k * 10 + (slow ? -6 : 0) + (boss ? 4 : 0);
+    const kick = game.gateKick || 0;
+    const fov = (wide ? 54 : tall ? 60 : 56) + h * 3.5 + k * 7 + (slow ? -4 : 0) + (boss ? 2.5 : 0) + kick * 7;
     if (Math.abs(this.camera.fov - fov) > 0.2) { this.camera.fov = fov; this.camera.updateProjectionMatrix(); }
     this.sun.position.set(this.camX + 10, 18, this.camera.position.z + 6);
     this.sun.target.position.set(this.camX, 0, this.camera.position.z - 12);

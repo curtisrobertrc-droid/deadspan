@@ -427,7 +427,7 @@ class CharacterCast {
     };
 
     // squad
-    if (game.squad > 0 && game.state !== 'end') {
+    if (game.squad > 0 && game.state === 'play') {
       const n = Math.min(game.squad, tier === 'low' ? 12 : 16);
       const part = this.parts.soldier;
       const shootDur = part.ch.rec.clips[1].duration;
