@@ -315,3 +315,77 @@ button.howplay{width:min(360px,100%);font-size:15px;padding:10px 14px;background
   .coachcard,.coachaim{animation:none}
 }
 @keyframes coachIn{from{transform:translateY(8px);opacity:0}}
+
+/* Portal frame: the menu, HUD and every panel fill the window. Nothing in them scrolls. */
+#menu.on,#result.on{overflow:hidden;touch-action:none}
+#menu.on{justify-content:center;align-items:center;gap:clamp(5px,1.1vh,12px);padding:10px 14px 12px}
+#menu .menucol,#menu .menuside{display:flex;flex-direction:column;align-items:center;gap:clamp(5px,1vh,10px);width:min(460px,100%);position:relative;z-index:1}
+#menu .row,#menu button.big,#menu button.dailyrun,#menu button.endless,#menu button.howplay,#menu button.challenge.mini{width:100%}
+#menuBuild,.buildline{font-size:clamp(12px,1.8vh,15px);font-weight:800;text-align:center;color:#ffe7a3;text-shadow:0 1px 0 #000}
+#menu::before{width:min(1120px,100%)}
+.goalchip{margin-top:6px;align-self:center;padding:4px 12px;border-radius:999px;background:rgba(8,16,28,.78);border:2px solid #e0a800;font-size:clamp(12px,1.8vmin,15px);font-weight:800;letter-spacing:.2px;color:#ffe7a3;text-shadow:none}
+.goalchip[hidden]{display:none !important}
+.squadpill b{color:#b6f56a}
+.squadpill.pop{animation:squadPop .18s ease-out}
+@keyframes squadPop{from{transform:scale(1.16)}}
+#hud.on{align-items:stretch;padding-left:max(10px,env(safe-area-inset-left));padding-right:max(10px,env(safe-area-inset-right))}
+.hbar,.prog,#bossBar{max-width:none;width:100%}
+.hbar{gap:8px}
+.pill{font-size:clamp(13px,2.2vmin,18px)}
+@media (min-width:600px){
+  #menu.on{flex-direction:row;flex-wrap:wrap;align-content:center;justify-content:center;column-gap:clamp(18px,3vw,56px);row-gap:8px;padding:8px 20px 12px}
+  #menu .top{position:relative;top:auto;left:auto;transform:none;width:min(1120px,100%);flex:1 0 100%}
+  #menu .menucol,#menu .menuside{width:min(540px,48%);flex:1 1 280px;max-width:540px}
+  #menu .logo{font-size:clamp(42px,10vh,88px)}
+  #menu .tag{font-size:clamp(14px,2.3vh,18px)}
+  #menu button.big{font-size:clamp(22px,4.8vh,36px);padding:clamp(8px,1.5vh,16px) 18px}
+}
+@media (max-width:599px){
+  #menu.on{padding-top:52px;gap:6px}
+  #menu .logo{font-size:clamp(34px,8vh,56px)}
+  #menu .tag{font-size:13px;line-height:1.15}
+  #menu .how{display:none}
+  #menu .lvl{padding:4px 14px;font-size:16px}
+  #menu button.big{font-size:22px;padding:8px 18px}
+  .row button{min-height:42px;padding:6px 8px}
+}
+@media (max-height:560px){
+  #menu.on{gap:4px;padding-top:6px;padding-bottom:6px}
+  #menu .tag,#menu .how,#menu footer{display:none}
+  #menu .logo{font-size:clamp(28px,8.5vh,42px)}
+  #menu .lvl{padding:2px 12px;font-size:14px}
+  #menu .lvl small{margin-top:0}
+  #menuBuild{font-size:11px}
+  #menu button.big{font-size:clamp(16px,4.2vh,22px);padding:5px 14px}
+  button.endless,button.dailyrun{padding:3px 10px}
+  button.endless b,button.dailyrun b{font-size:15px}
+  button.endless small,button.dailyrun small{font-size:10px}
+  #menu .row button{min-height:32px;padding:3px 6px;font-size:12px}
+  #menu button.howplay{padding:4px 8px;font-size:12px;min-height:0}
+  .chbanner{padding:3px 8px;font-size:11px}
+}
+.modal{align-items:center;justify-content:center;padding:8px;overflow:hidden}
+.sheet,.pauseCard,.card{max-height:calc(100dvh - 12px);overflow:hidden}
+.sheet{width:min(920px,100%);border-radius:18px;padding:12px 12px 10px;animation:none}
+.sheet.meta{max-height:calc(100dvh - 12px)}
+#mBody{overflow:hidden;display:flex;flex-direction:column;gap:6px;min-height:0}
+.cosgrid{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.pager{display:flex;gap:8px}
+.pager button{flex:1;min-height:36px}
+.cos{padding:6px 8px}
+.up{padding:8px}
+.nickcols > div{max-height:none;overflow:hidden}
+#boardList,#resBoard{max-height:none;overflow:hidden}
+#result .card{width:min(560px,100%)}
+@media (max-width:560px){.cosgrid{grid-template-columns:1fr}}
+@media (max-height:560px){
+  .sheet,.card,.pauseCard{padding:8px 10px;gap:6px}
+  h1{font-size:26px}
+  h2{font-size:18px}
+  .coins{font-size:22px;margin:0}
+  #result h1{font-size:24px}
+  #result .scoreblock b{font-size:28px}
+  #result .coins{font-size:18px}
+  .day{padding:4px 0}
+  button.big{font-size:18px;padding:8px 12px}
+}

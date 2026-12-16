@@ -4,7 +4,7 @@ import { AUTOPLAY } from './config.js';
 import { IMG, BG, pick } from './assets.js?v8';
 import { haptic as haptic0 } from './platform.js';
 import { SFX as SFX0 } from './audio.js?v5';
-import { createWorld } from './render3d.js?v8';
+import { createWorld } from './render3d.js?v10';
 import { runRandom, setRunRng, setAudioRng } from './daily.js?v1';
 import { applyCoachGates } from './coach.js?v1';
 // SIM: silent fast-forward used by the fairness check (no sound, haptics or end-of-run callbacks)
@@ -90,6 +90,29 @@ const PICKUPS = ['SMG', 'SHOTGUN', 'RAIL'];
 export const ENDLESS = { SQUAD_CAP: 150, LV_PER_WAVE: 0.6, COIN_K: 0.5, WAVE_COINS: 3, DASH: 2.8 };
 export function levelInfo(L) { return { boss: L % 5 === 0, length: Math.round((2600 + Math.min(L, 30) * 140) * LEN_K) }; }
 
+// Chapter flavour on the levels that already exist. Boss every 5th, then a rotating span.
+const THEME_IDS = ['gates', 'rush', 'hazard', 'brute'];
+const THEME_NAMES = { gates: 'Gate span', rush: 'Runner rush', hazard: 'Hazard span', brute: 'Brute pack', boss: 'Boss span', endless: 'Endless' };
+const BOSSES = [
+  { id: 'bridge', name: 'BRIDGE BOSS', cloth: '#3a2458', skin: '#6e9b4f', pants: '#241628' },
+  { id: 'iron', name: 'IRON BRUTE', cloth: '#4a4e55', skin: '#8a9a62', pants: '#2a2c30' },
+  { id: 'pyre', name: 'PYRE LORD', cloth: '#6a2414', skin: '#d47848', pants: '#3a140e' },
+  { id: 'frost', name: 'FROST GIANT', cloth: '#1a4a5a', skin: '#b7e0d4', pants: '#102830' },
+];
+export function themeId(L) { return L % 5 === 0 ? 'boss' : THEME_IDS[(Math.max(1, L) - 1) % 4]; }
+export function themeName(L) { return THEME_NAMES[themeId(L)] || 'Gate span'; }
+export function bossLook(L) { return BOSSES[Math.max(0, Math.floor(L / 5) - 1) % BOSSES.length]; }
+// A goal on top of the level you were already playing. Coins and pass XP only, never a new mode.
+export function missionFor(L) {
+  if (L <= 1) return { id: 'clear', title: 'Hold the span', detail: 'Reach the far side', need: 1 };
+  const id = themeId(L);
+  if (id === 'boss') { const b = bossLook(L); return { id: 'boss', title: b.name, detail: 'Defeat ' + b.name, need: 1 }; }
+  if (id === 'rush') return { id: 'kills', title: 'Runner rush', detail: 'Drop 20 zombies', need: 20 };
+  if (id === 'brute') return { id: 'squad', title: 'Brute pack', detail: 'Finish with 12 soldiers', need: 12 };
+  if (id === 'hazard') return { id: 'clear', title: 'Hazard span', detail: 'Reach the far side', need: 1 };
+  return { id: 'arm', title: 'Gate span', detail: 'Smash a weapon crate', need: 1 };
+}
+
 export class Game {
   constructor(canvas, hooks) {
     this.cv = canvas; this.hooks = hooks;
@@ -130,29 +153,42 @@ export class Game {
     this.bg = null;
   }
   bindInput() {
-    let dragging = false, lastX = 0;
-    const toX = e => {
+    // Pointer x is the lane. A drag across the frame moves the squad across the bridge, one to one.
+    let dragging = false;
+    this.held = { l: false, r: false };
+    const place = e => {
       const r = this.cv.getBoundingClientRect();
-      if (!this.view) return (e.clientX - r.left) / Math.max(1, r.width) * W;
-      const playW = Math.min(r.width, r.height * (W / (this.H || 720)));
-      return W / 2 + (e.clientX - (r.left + r.width / 2)) / Math.max(1, playW) * W;
+      const nx = (e.clientX - r.left) / Math.max(1, r.width);
+      const t = clamp((nx - 0.04) / 0.92, 0, 1);
+      this.targetX = ROAD_L + 16 + t * (ROAD_R - ROAD_L - 32);
     };
-    this.cv.addEventListener('pointerdown', e => { dragging = true; lastX = toX(e); this.cv.setPointerCapture && this.cv.setPointerCapture(e.pointerId); });
-    this.cv.addEventListener('pointermove', e => { if (!dragging) return; const x = toX(e); this.targetX = clamp(this.targetX + (x - lastX) * 1.25 / (this.s0 || 1), ROAD_L + 14, ROAD_R - 14); lastX = x; });
-    const up = () => dragging = false;
+    this.cv.addEventListener('pointerdown', e => { dragging = true; place(e); this.cv.setPointerCapture && this.cv.setPointerCapture(e.pointerId); });
+    this.cv.addEventListener('pointermove', e => { if (dragging) place(e); });
+    const up = () => { dragging = false; };
     this.cv.addEventListener('pointerup', up); this.cv.addEventListener('pointercancel', up);
-    window.addEventListener('keydown', e => {
-      if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+    const steerKey = e => {
+      if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return false;
       const pauseOn = document.getElementById('pauseOv') && document.getElementById('pauseOv').classList.contains('on');
-      if (pauseOn || document.querySelector('.modal.on')) return;
-      if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') { e.preventDefault(); this.targetX = clamp(this.targetX - 40, ROAD_L + 14, ROAD_R - 14); }
-      if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') { e.preventDefault(); this.targetX = clamp(this.targetX + 40, ROAD_L + 14, ROAD_R - 14); }
+      if (pauseOn || document.querySelector('.modal.on')) return false;
+      return true;
+    };
+    window.addEventListener('keydown', e => {
+      if (!steerKey(e)) return;
+      if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') { e.preventDefault(); this.held.l = true; }
+      if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') { e.preventDefault(); this.held.r = true; }
     });
+    window.addEventListener('keyup', e => {
+      if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') this.held.l = false;
+      if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') this.held.r = false;
+    });
+    window.addEventListener('blur', () => { this.held.l = false; this.held.r = false; });
   }
 
   // ---------- level generation ----------
   setupLevel(L, startSquad, up, scale = {}) {
     this.L = L; this.up = up; const info = levelInfo(L); this.info = info;
+    this.theme = themeId(L); this.mission = missionFor(L); this.armed = false; this.gateKick = 0;
+    this.bossLook = this.theme === 'boss' ? bossLook(L) : null;
     this.squad = startSquad; this.peakSquad = startSquad; this.dist = 0; this.coins = 0; this.kills = 0;
     this.weapon = WEAPONS.RIFLE; this.fireCd = 0; this.items = []; this.bullets.length = 0; this.parts.length = 0; this.pops.length = 0; this.ghosts.length = 0; this.cfly.length = 0;
     this.boss = null; this.over = false; this.px = this.targetX = ROAD_C; this.endTimer = 0; this.biteCd = 0;
@@ -177,20 +213,25 @@ export class Game {
   // one zombie crowd (a "wave"); returns the road length it takes up
   makeCrowd(at, L, R, prog, seg, scale = {}) {
     const hpBase = 1.6 * HP_K * Math.pow(1.2, L - 1);
-    const n = Math.round(((4 + L * 1.2) * (0.4 + 1.05 * prog) + R() * (2 + L * 0.5) * (0.5 + prog)) * (seg === 1 ? 0.75 : 1)); /* lighter first wave */ const rows = Math.ceil(n / 6);
+    let n = Math.round(((4 + L * 1.2) * (0.4 + 1.05 * prog) + R() * (2 + L * 0.5) * (0.5 + prog)) * (seg === 1 ? 0.75 : 1)); /* lighter first wave */
+    if (this.theme === 'gates') n = Math.max(3, Math.round(n * 0.82));
+    if (this.theme === 'brute') n = Math.max(3, Math.round(n * 0.9));
+    const rows = Math.ceil(n / 6);
     const keep = Math.max(3, Math.round(n * Math.min(1, Math.sqrt(scale[seg] || 1))));
     const w = { seg, n: 0 };
     for (let i = 0; i < n; i++) {
       const row = Math.floor(i / 6), col = i % 6;
       let type = 'zombie';
-      if (L >= 3 && prog > 0.3 && R() < 0.05 + Math.min(L, 30) * 0.004) type = 'brute'; else if (L >= 2 && R() < 0.18) type = 'runner';
+      const bruteCut = (L >= 3 && prog > 0.3 ? 0.05 + Math.min(L, 30) * 0.004 : 0) + (this.theme === 'brute' ? 0.16 : 0);
+      const runnerCut = (L >= 2 ? 0.18 : 0) + (this.theme === 'rush' ? 0.24 : 0);
+      if (bruteCut > 0 && R() < bruteCut) type = 'brute'; else if (runnerCut > 0 && R() < runnerCut) type = 'runner';
       const hp = (type === 'brute' ? hpBase * 9 : type === 'runner' ? hpBase * 0.7 : hpBase) * (scale[seg] || 1);
       if (i < keep) { w.n++; this.items.push({ k: 'z', type, at: at + row * 34 + R() * 14, x: ROAD_L + 26 + col * 50 + R() * 16 - 8, hp, max: hp,
         r: type === 'brute' ? 21 : 15, sp: type === 'runner' ? 70 : type === 'brute' ? 22 : 38, bite: (type === 'brute' ? 4 : 1) * (1 + Math.floor(L / 6)), flash: 0, wob: R() * 6, v: i & 1, bo: bodies(type), shown: NB[type], seg, w, uid: UID++ }); }
     }
     if (w.n) this.waveQ.push(w);
     if (R() < 0.45) { const t = R() < 0.6 ? 'crate' : 'barrel'; this.items.push({ k: t, at: at - 90, x: ROAD_L + 40 + R() * (ROAD_R - ROAD_L - 80), hp: t === 'crate' ? 6 + L * 3.5 : 3 + L, max: t === 'crate' ? 6 + L * 3.5 : 3 + L, r: 16, flash: 0, pick: PICKUPS[Math.floor(R() * PICKUPS.length)] }); }
-    if (seg >= 3 && R() < 0.62) {
+    if ((this.theme === 'hazard' && seg >= 1) || (seg >= 3 && R() < 0.62)) {
       const kind = R() < 0.55 ? 'wreck' : 'spikes';
       const lane = R() < 0.5 ? -1 : 1;
       const x = clamp(ROAD_C + lane * (58 + R() * 60), ROAD_L + 28, ROAD_R - 28);
@@ -209,6 +250,7 @@ export class Game {
     this.setupLevel(1, startSquad, up, {}); this.items.length = 0; this.waveQ.length = 0;
     this.endless = true; this.coinK = ENDLESS.COIN_K; this.finishAt = Infinity; this.info = { boss: false, length: Infinity };
     this.eR = mulberry(seed); this.genAt = 320; this.genSeg = 0; this.waveN = 0; this.L = 1;
+    this.mission = null; this.bossLook = null; this.theme = 'endless';
     this.genEndless(); this.state = 'play';
   }
   // Daily is endless with a date seed. The road comes from js/daily.js; juice uses a second stream.
@@ -219,6 +261,7 @@ export class Game {
     this.endless = true; this.dailyRun = run; this.dailyPlan = run.plan; this.dailyPractice = !!practice;
     this.coinK = ENDLESS.COIN_K; this.finishAt = Infinity; this.info = { boss: false, length: Infinity };
     this.wave = 0; this.L = 1;
+    this.mission = null; this.bossLook = null; this.theme = 'endless';
     this._takeDaily(run.pull({ dist: 0 }));
     if (run.plan.modifier.id === 'fog') this.biome = 2;
     this.state = 'play';
@@ -253,6 +296,7 @@ export class Game {
     const good = () => { const r = R(); if (r < 0.4) return { op: '+', v: Math.round(3 + R() * (4 + L * 1.5)) }; if (r < 0.68) return { op: 'x', v: R() < 0.8 ? 2 : 3 }; if (r < 0.84) return { op: '↑', v: Math.round(2 + R() * (2 + L * 0.45)) }; return { op: '+', v: Math.round(6 + L * 2) }; };
     const bad = () => { const r = R(); if (r < 0.6) return { op: '-', v: Math.round(2 + R() * (3 + L)) }; return { op: '÷', v: 2 }; };
     let a = good(), b = !friendly && R() < 0.55 ? bad() : good();
+    if (this.theme === 'gates' && (b.op === '-' || b.op === '÷') && R() < 0.55) b = good();
     if (R() < 0.5) [a, b] = [b, a];
     const style = ['arch', 'pylon', 'holo'][Math.floor(R() * 3)];
     return { k: 'g', at, L: a, R: b, done: false, hitL: 0, hitR: 0, need: Math.round(3 + Math.min(L, 20) * 0.35), cap: 12 + L * 2, flashL: 0, flashR: 0, bumpL: 0, bumpR: 0, style };
@@ -339,7 +383,7 @@ export class Game {
     const goodG = s >= before;
     this.pop(this.px, this.PY - 40, (o.op === 'x' ? '×' : o.op) + o.v, goodG ? '#7CFC00' : '#ff4d4d', 34);
     this.burst(this.px, this.PY - 10, goodG ? '#7CFC00' : '#ff4d4d', 18, 240);
-    if (goodG) { SFX.gateGood(); haptic('medium'); this.punch(0.02, 2); } else { SFX.gateBad(); haptic('warning'); this.punch(0.045, 7, 'rgba(255,50,50,.4)'); }
+    if (goodG) { SFX.gateGood(); haptic('medium'); this.punch(0.02, 3); this.gateKick = Math.max(this.gateKick || 0, 0.42); } else { SFX.gateBad(); haptic('warning'); this.punch(0.045, 8, 'rgba(255,50,50,.45)'); this.gateKick = Math.min(this.gateKick || 0, -0.28); }
     if (!SIM && goodG && (o.op === 'x' || o.op === '↑' || s >= before + Math.max(8, before * 0.75))) this.slowMo = Math.max(this.slowMo || 0, o.op === 'x' && o.v >= 3 ? 0.72 : 0.46);
     if (this.squad <= 0) this.lose();
   }
@@ -355,7 +399,7 @@ export class Game {
       if (it.type === 'brute') { this.punch(0.04, 6); this.pop(it.x, this.sy(it.at) - 20, '+' + c, '#ffd43b', 20); SFX.boom(); } else SFX.kill();
     } else if (it.k === 'crate') {
       const w = WEAPONS[it.pick]; this.weapon = w; SFX.power(); haptic('medium');
-      this.punch(0.025, 3); this.pop(it.x, this.sy(it.at) - 10, w.name.toUpperCase() + '!', w.col, 28); this.burst(it.x, this.sy(it.at), '#c8913f', 16, 220, 200);
+      this.armed = true; this.punch(0.025, 3); this.pop(it.x, this.sy(it.at) - 10, w.name.toUpperCase() + '!', w.col, 28); this.burst(it.x, this.sy(it.at), '#c8913f', 16, 220, 200);
       this.hooks.onWeapon && this.hooks.onWeapon(w.name);
     } else if (it.k === 'barrel') {
       const bx = it.x, by = this.sy(it.at); SFX.boom(); haptic('heavy'); this.punch(0.05, 11, 'rgba(255,150,40,.45)');
@@ -370,8 +414,19 @@ export class Game {
       this.pop(bx, by - 10, it.k === 'wreck' ? 'CRASH!' : 'SNAP!', '#ffb347', 22);
     }
   }
-  lose() { if (this.over) return; this.over = true; this.state = 'end'; if (SIM) return; SFX.lose(); haptic('error'); this.punch(0.06, 13, 'rgba(180,16,16,.5)'); const end = { win: false, endless: this.endless, wave: this.wave, dist: this.dist, L: this.L, coins: Math.floor(this.coins), kills: this.kills, peak: this.peakSquad, progress: Math.min(1, this.dist / this.finishAt) }; if (this.dailyPlan) { end.daily = true; end.practice = !!this.dailyPractice; end.dailyNumber = this.dailyPlan.number; end.modifier = this.dailyPlan.modifier.name; end.date = this.dailyPlan.key; } setTimeout(() => this.hooks.onEnd(end), 700); }
-  win() { if (this.over) return; this.over = true; this.state = 'end'; if (SIM) return; if (this.info && this.info.boss) this.slowMo = Math.max(this.slowMo || 0, 0.8); SFX.win(); haptic('success'); this.punch(0.03, 5, 'rgba(255,214,80,.28)'); const bonus = 30 + this.L * 10 + (this.info.boss ? 100 + this.L * 15 : 0) + Math.floor(this.squad / 2); this.coins += bonus; const bn = (this.cos && this.cos.banner) || {}; this.pop(ROAD_C, this.PY - 120, bn.t || 'CLEARED!', bn.c || '#ffd43b', 40); this.burst(ROAD_C, this.PY - 60, '#ffd43b', 36, 300, 180); this.coins = Math.floor(this.coins); setTimeout(() => this.hooks.onEnd({ win: true, L: this.L, coins: this.coins, bonus, kills: this.kills, peak: this.peakSquad, squad: this.squad, progress: 1 }), 900); }
+  missionState(won) {
+    if (this.endless || !this.mission) return null;
+    const m = this.mission;
+    let ok = false;
+    if (m.id === 'clear' || m.id === 'boss') ok = !!won;
+    else if (m.id === 'squad') ok = !!won && this.squad >= m.need;
+    else if (m.id === 'kills') ok = this.kills >= m.need;
+    else if (m.id === 'arm') ok = !!this.armed;
+    const bonus = ok && won ? 20 + this.L * 6 : 0;
+    return { id: m.id, title: m.title, detail: m.detail, ok, bonus };
+  }
+  lose() { if (this.over) return; this.over = true; this.state = 'end'; if (SIM) return; SFX.lose(); haptic('error'); this.punch(0.06, 13, 'rgba(180,16,16,.5)'); const end = { win: false, endless: this.endless, wave: this.wave, dist: this.dist, L: this.L, coins: Math.floor(this.coins), kills: this.kills, peak: this.peakSquad, progress: Math.min(1, this.dist / this.finishAt), mission: this.missionState(false), theme: this.theme }; if (this.dailyPlan) { end.daily = true; end.practice = !!this.dailyPractice; end.dailyNumber = this.dailyPlan.number; end.modifier = this.dailyPlan.modifier.name; end.date = this.dailyPlan.key; } setTimeout(() => this.hooks.onEnd(end), 700); }
+  win() { if (this.over) return; this.over = true; this.state = 'end'; if (SIM) return; if (this.info && this.info.boss) this.slowMo = Math.max(this.slowMo || 0, 0.8); SFX.win(); haptic('success'); this.punch(0.03, 5, 'rgba(255,214,80,.28)'); const mission = this.missionState(true); const bonus = 30 + this.L * 10 + (this.info.boss ? 100 + this.L * 15 : 0) + Math.floor(this.squad / 2) + (mission && mission.bonus || 0); this.coins += bonus; const bn = (this.cos && this.cos.banner) || {}; this.pop(ROAD_C, this.PY - 120, bn.t || 'CLEARED!', bn.c || '#ffd43b', 40); if (mission && mission.ok) this.pop(ROAD_C, this.PY - 78, 'GOAL MET', '#b6f56a', 26); this.burst(ROAD_C, this.PY - 60, '#ffd43b', 36, 300, 180); this.coins = Math.floor(this.coins); setTimeout(() => this.hooks.onEnd({ win: true, L: this.L, coins: this.coins, bonus, kills: this.kills, peak: this.peakSquad, squad: this.squad, progress: 1, mission, theme: this.theme }), 900); }
 
   // ---------- update ----------
   update(dt) {
@@ -395,8 +450,11 @@ export class Game {
     }
 
     if (AUTOPLAY) this.autopilot();
-    if (this.steer) this.targetX = clamp(this.targetX + this.steer * 360 * dt, ROAD_L + 14, ROAD_R - 14);
-    this.px += (this.targetX - this.px) * Math.min(1, dt * 14);
+    if (this.steer) this.targetX = clamp(this.targetX + this.steer * 560 * dt, ROAD_L + 14, ROAD_R - 14);
+    if (this.held && this.held.l) this.targetX = clamp(this.targetX - 640 * dt, ROAD_L + 14, ROAD_R - 14);
+    if (this.held && this.held.r) this.targetX = clamp(this.targetX + 640 * dt, ROAD_L + 14, ROAD_R - 14);
+    this.px += (this.targetX - this.px) * Math.min(1, dt * 36);
+    if (this.gateKick) this.gateKick *= Math.pow(0.04, dt);
 
     // scroll; stop before boss
     let speed = 125 + Math.min(this.L, 20) * 2;
@@ -406,7 +464,8 @@ export class Game {
     if (this.boss) { const bossY = this.sy(this.boss.at); if (bossY > -130) this.boss.active = true; if (bossY > 120) speed = 0; }
     // waves: a wave is cleared when every zombie in it is gone
     while (this.waveQ.length && this.waveQ[0].n <= 0) { this.waveQ.shift(); this.wave++;
-      if (this.endless) { this.coins += ENDLESS.WAVE_COINS; if (this.wave % 5 === 0) { this.pop(ROAD_C, this.PY - 150, 'WAVE ' + this.wave + '!', '#ffd43b', 30); SFX.power(); } } }
+      if (this.endless) { this.coins += ENDLESS.WAVE_COINS; if (this.wave % 5 === 0) { this.pop(ROAD_C, this.PY - 150, 'WAVE ' + this.wave + '!', '#ffd43b', 30); SFX.power(); } }
+      else if (!SIM) { this.pop(ROAD_C, this.PY - 150, 'WAVE ' + this.wave + ' CLEAR', '#ffe7a3', 26); SFX.power(); } }
     if (this.endless) this.genEndless();
     // QoL: final wave down on a normal level -> sprint to the line (no gates, pickups or damage left)
     else if (!this.boss && !this.dash && !this.waveQ.length && !this.items.some(i => !i.dead && i.k === 'g' && !i.done)) {
@@ -462,6 +521,7 @@ export class Game {
           it.hp -= b.d; it.flash = 0.08; b.hit = it; SFX.hit();
           if (!SIM && this.parts.length < 280 && runRandom() < 0.4) this.burst(b.x, b.y, '#fff1c4', 2, 90);
           if (it.hp <= 0) this.killItem(it);
+          else it.flash = Math.max(it.flash || 0, 0.14);
           if (--b.p <= 0) { b.dead = true; break; }
         }
       }

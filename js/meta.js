@@ -107,6 +107,11 @@ export function createMeta(o) {
   document.body.appendChild(modal);
   modal.querySelector('[data-mclose]').onclick = () => modal.classList.remove('on');
   let tab = 'daily';
+  let collCat = 'skin';
+  let collPage = 0;
+  let passStart = 1;
+  const PAGE = 6;
+  const PASS_N = 3;
   function swatch(i) {
     if (i.preview) { const u = i.preview(); if (u) return `<img class="sw" src="${u}" alt="">`; }
     if (i.c) return `<span class="sw" style="background:${Array.isArray(i.c) ? `linear-gradient(135deg,${i.c.join(',')})` : i.c}"></span>`;
@@ -134,21 +139,38 @@ export function createMeta(o) {
     if (tab === 'daily') {
       const ms = Date.parse(dayKey() + 'T00:00:00Z') + 864e5 - Date.now(), h = Math.floor(ms / 36e5), m = Math.floor(ms % 36e5 / 6e4);
       body.appendChild(el(`<p class="note">New items every day · refreshes in ${h}h ${m}m · cosmetic only, no gameplay boost</p>`));
-      for (const i of dailyItems()) body.appendChild(card(i, 'daily'));
+      const grid = el('<div class="cosgrid"></div>');
+      for (const i of dailyItems()) grid.appendChild(card(i, 'daily'));
+      body.appendChild(grid);
     } else if (tab === 'coll') {
       const total = catalog.filter(i => i.r !== 'free').length, got = C.own.filter(id => byId[id] && byId[id].r !== 'free').length;
       body.appendChild(el(`<div class="collbar"><span>Collection ${got}/${total}</span><div><i style="width:${(got / total * 100).toFixed(1)}%"></i></div></div>`));
+      const catTabs = el('<div class="tabs sm"></div>');
       for (const [k, c] of Object.entries(cats)) {
-        const items = catalog.filter(i => i.cat === k); const g = items.filter(i => owned(i.id)).length;
-        body.appendChild(el(`<h3>${c.icon} ${c.n} <small>${g}/${items.length}</small></h3>`));
-        for (const i of items) body.appendChild(card(i, 'coll'));
+        const b = el(`<button class="tab ${collCat === k ? 'on' : ''}">${c.icon}</button>`);
+        b.onclick = () => { collCat = k; collPage = 0; render(); };
+        catTabs.appendChild(b);
       }
+      body.appendChild(catTabs);
+      const items = catalog.filter(i => i.cat === collCat);
+      const pages = Math.max(1, Math.ceil(items.length / PAGE));
+      collPage = Math.max(0, Math.min(collPage, pages - 1));
+      const cat = cats[collCat];
+      body.appendChild(el(`<h3>${cat.icon} ${cat.n} <small>${items.filter(i => owned(i.id)).length}/${items.length}</small></h3>`));
+      const grid = el('<div class="cosgrid"></div>');
+      for (const i of items.slice(collPage * PAGE, collPage * PAGE + PAGE)) grid.appendChild(card(i, 'coll'));
+      body.appendChild(grid);
+      if (pages > 1) body.appendChild(pager(collPage, pages, p => { collPage = p; render(); }));
     } else if (tab === 'pass') {
       const P = pass(), t = tierOf(P.xp), into = P.xp - t * XP_TIER, end = new Date(Date.UTC(+P.s.slice(0, 4), +P.s.slice(5), 1)), days = Math.max(0, Math.ceil((end - Date.now()) / 864e5));
       body.appendChild(el(`<div class="collbar"><span>Tier ${t}/${TIERS} · ${t >= TIERS ? 'MAX' : into + '/' + XP_TIER + ' XP'} · season ends in ${days}d</span><div><i style="width:${t >= TIERS ? 100 : (into / XP_TIER * 100).toFixed(1)}%"></i></div></div>`));
       body.appendChild(el(`<p class="note">Earn XP by playing. Free rewards for everyone. ${o.portal ? 'A new season with new rewards starts every month.' : P.premium ? 'Premium track unlocked, thanks for the support!' : o.net && o.net.enabled() ? 'The premium track (Telegram Stars, in Shop) is cosmetic-only.' : 'The premium track (Telegram Stars) is coming soon and is cosmetic-only.'}</p>`));
       const grid = el(`<div class="pass ${o.portal ? 'one' : ''}"></div>`); body.appendChild(grid);
-      for (let k = 1; k <= TIERS; k++) {
+      const maxStart = Math.max(1, TIERS - PASS_N + 1);
+      if (passStart < 1 || passStart > maxStart) passStart = Math.min(maxStart, Math.max(1, t || 1));
+      const from = passStart, to = Math.min(TIERS, from + PASS_N - 1);
+      body.appendChild(pager(from - 1, maxStart, p => { passStart = p + 1; render(); }, `Tiers ${from}–${to}`));
+      for (let k = from; k <= to; k++) {
         const row = el(`<div class="tier ${k <= t ? 'got' : ''}"><b>${k}</b></div>`);
         for (const tr of o.portal ? ['free'] : ['free', 'prem']) {
           const r = tierReward(k, tr), done = P[tr].includes(k), can = k <= t && !done && (tr === 'free' || P.premium);
@@ -159,6 +181,7 @@ export function createMeta(o) {
         grid.appendChild(row);
       }
     } else renderRanks(body);
+    if (o.onRender) requestAnimationFrame(() => o.onRender());
   }
   let board = 'day';
   async function renderRanks(body) {
@@ -181,18 +204,29 @@ export function createMeta(o) {
     try {
       const r = await o.net.post('/lb', { game: o.game, board, mode: E ? 'endless' : undefined }); list.innerHTML = '';
       if (!r || !r.top || !r.top.length) { list.appendChild(el('<p class="note">No scores yet. Be the first!</p>')); return; }
-      r.top.forEach((e, n) => {
+      r.top.slice(0, 5).forEach((e, n) => {
         const fr = byId[e.frame], ti = byId[e.title];
         list.appendChild(el(`<div class="lbr ${e.me ? 'me' : ''}"><span class="rk">${n + 1}</span><span class="nm" style="${fr && fr.c ? 'border-color:' + (Array.isArray(fr.c) ? fr.c[0] : fr.c) : ''}">${esc(e.name)}${ti && ti.r !== 'free' ? `<small>${esc(ti.name)}</small>` : ''}</span><b>${label(e.score)}</b></div>`));
       });
-      if (r.me && r.me.rank > r.top.length) list.appendChild(el(`<div class="lbr me"><span class="rk">${r.me.rank}</span><span class="nm">You</span><b>${label(r.me.score)}</b></div>`));
+      if (r.me && r.me.rank > 5) list.appendChild(el(`<div class="lbr me"><span class="rk">${r.me.rank}</span><span class="nm">You</span><b>${label(r.me.score)}</b></div>`));
+      if (o.onRender) requestAnimationFrame(() => o.onRender());
       if (board === 'week' && E) list.appendChild(el('<p class="note">Endless boards are for bragging rights: weekly coin prizes are paid on the campaign board only.</p>'));
       else if (board === 'week') list.appendChild(el(`<p class="note">Weekly rewards (paid out Monday): #1 15,000 🪙 + Gold frame &amp; Champion title · #2–3 5,000 🪙 + Silver frame · #4–10 1,500 🪙 + Bronze frame · top 100 500 🪙 + Top 100 frame. In-game rewards only.</p>`));
       if (board === 'friends' && r.top.length < 2) list.appendChild(el('<p class="note">Invite friends with your link to compete with them here.</p>'));
     } catch (e) { list.innerHTML = '<p class="note">Leaderboard unavailable right now.</p>'; }
   }
   const esc = s => String(s || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  function open(t, m) { tab = t || tab; if (m) mode = m; render(); modal.classList.add('on'); }
+  function pager(index, pages, go, label) {
+    const row = el(`<div class="pager"><button type="button">Prev</button><button type="button">${label || (index + 1) + ' / ' + pages}</button><button type="button">Next</button></div>`);
+    const [prev, mid, next] = row.querySelectorAll('button');
+    prev.disabled = index <= 0;
+    next.disabled = index >= pages - 1;
+    prev.onclick = () => go(index - 1);
+    next.onclick = () => go(index + 1);
+    mid.disabled = true;
+    return row;
+  }
+  function open(t, m) { tab = t || tab; if (m) mode = m; if (tab === 'pass') passStart = 0; render(); modal.classList.add('on'); if (o.onRender) o.onRender(); }
 
   pass(); persist();
   const reapply = () => { sync(); o.apply(C.eq); };
