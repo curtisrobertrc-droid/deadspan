@@ -5,7 +5,7 @@
 // shadows stay under a few dozen draw calls via instancing, with low/medium/high tiers.
 import * as THREE from '../vendor/three.module.js?v1';
 import { setMood, SFX } from './audio.js?v5';
-import { loadCast } from './actors.js?v7';
+import { loadCast } from './actors.js?v8';
 import { runRandom } from './daily.js?v1';
 
 const ROAD_L = 48, ROAD_R = 352, ROAD_C = 200;
@@ -21,10 +21,10 @@ const TIERS = {
 };
 
 const BIOMES = [
-  { skyTop: '#142033', skyHor: '#e7a06a', fog: '#d39270', fogD: 0.01, water: '#14556e', waterSh: '#8fe4f2', sun: '#ffc48a', sunI: 3.3, hemi: '#ffd2a8', ground: '#245066', fire: 0.45, rain: 0, dust: 0.35, stars: 0.15, lightning: 0 },
-  { skyTop: '#241c18', skyHor: '#c4623a', fog: '#c47858', fogD: 0.012, water: '#4a4034', waterSh: '#c4a080', sun: '#ff8a4a', sunI: 3.0, hemi: '#e8a070', ground: '#3a3028', fire: 0.85, rain: 0, dust: 0.7, stars: 0, lightning: 0 },
-  { skyTop: '#0c1824', skyHor: '#3d6c78', fog: '#2a5564', fogD: 0.013, water: '#0e3a4a', waterSh: '#7ec8d4', sun: '#b7dce8', sunI: 2.4, hemi: '#7aa0b0', ground: '#14303c', fire: 0.2, rain: 1, dust: 0.15, stars: 0.05, lightning: 1 },
-  { skyTop: '#1a0c10', skyHor: '#a33a24', fog: '#8a4030', fogD: 0.012, water: '#3a1814', waterSh: '#e07048', sun: '#ff5a32', sunI: 2.8, hemi: '#ff7848', ground: '#3a1810', fire: 1, rain: 0, dust: 0.55, stars: 0.25, lightning: 0 },
+  { skyTop: '#142033', skyHor: '#e7a06a', fog: '#d39270', fogD: 0.0082, water: '#14556e', waterSh: '#8fe4f2', sun: '#ffc48a', sunI: 3.55, hemi: '#ffd2a8', ground: '#245066', fire: 0.45, rain: 0, dust: 0.35, stars: 0.15, lightning: 0 },
+  { skyTop: '#241c18', skyHor: '#c4623a', fog: '#c47858', fogD: 0.0096, water: '#4a4034', waterSh: '#c4a080', sun: '#ff8a4a', sunI: 3.25, hemi: '#e8a070', ground: '#3a3028', fire: 0.85, rain: 0, dust: 0.7, stars: 0, lightning: 0 },
+  { skyTop: '#0c1824', skyHor: '#3d6c78', fog: '#2a5564', fogD: 0.0105, water: '#0e3a4a', waterSh: '#7ec8d4', sun: '#b7dce8', sunI: 2.6, hemi: '#7aa0b0', ground: '#14303c', fire: 0.2, rain: 1, dust: 0.15, stars: 0.05, lightning: 1 },
+  { skyTop: '#1a0c10', skyHor: '#a33a24', fog: '#8a4030', fogD: 0.0096, water: '#3a1814', waterSh: '#e07048', sun: '#ff5a32', sunI: 3.05, hemi: '#ff7848', ground: '#3a1810', fire: 1, rain: 0, dust: 0.55, stars: 0.25, lightning: 0 },
 ];
 
 const _col = new THREE.Color();
@@ -59,54 +59,110 @@ function canvasTex(w, h, draw, repeat) {
   return t;
 }
 
-function paintFacade(g, w, h) {
-  g.fillStyle = '#c5bfb4';
-  g.fillRect(0, 0, w, h);
-  for (let i = 0; i < 700; i++) {
-    g.fillStyle = hash(i) > 0.55 ? 'rgba(255,255,255,.04)' : 'rgba(40,32,24,.08)';
-    g.fillRect((hash(i + 3) * w) | 0, (hash(i + 9) * h) | 0, 2, 2);
-  }
-  const floors = 4;
-  const cols = 3;
-  const fh = h / floors;
-  const cw = w / cols;
-  for (let f = 0; f < floors; f++) {
-    const fy = f * fh;
-    g.fillStyle = 'rgba(30,26,22,.55)';
-    g.fillRect(0, fy, w, 5);
-    g.fillStyle = 'rgba(255,255,255,.12)';
-    g.fillRect(0, fy + 5, w, 2);
-    for (let c = 0; c < cols; c++) {
+const BAY_F = 5, BAY_C = 4;
+function eachWindow(w, h, fn) {
+  const fh = h / BAY_F, cw = w / BAY_C;
+  for (let f = 0; f < BAY_F; f++) {
+    for (let c = 0; c < BAY_C; c++) {
       const seed = f * 19 + c * 7 + 3;
-      const wx = c * cw + cw * 0.16;
-      const wy = fy + fh * 0.28;
-      const ww = cw * 0.68;
-      const wh = fh * 0.5;
-      g.fillStyle = '#14161c';
-      g.fillRect(wx - 3, wy - 3, ww + 6, wh + 6);
-      g.fillStyle = '#2a241c';
-      g.fillRect(wx - 3, wy + wh + 3, ww + 6, 4);
-      const litRoll = hash(seed);
-      const lit = litRoll > 0.4;
-      g.fillStyle = !lit ? '#101218' : litRoll > 0.78 ? '#ffb15e' : litRoll > 0.58 ? '#f4e2bc' : '#7eb4d4';
-      g.fillRect(wx, wy, ww, wh);
-      g.fillStyle = 'rgba(12,14,18,.85)';
-      g.fillRect(wx + ww * 0.5 - 1.5, wy, 3, wh);
-      g.fillRect(wx, wy + wh * 0.5 - 1, ww, 2);
-      if (hash(seed + 4) > 0.8) {
-        g.fillStyle = 'rgba(20,16,12,.4)';
-        for (let b = 3; b < wh - 2; b += 4) g.fillRect(wx, wy + b, ww, 1);
-      }
-      if (!lit && hash(seed + 6) > 0.55) {
-        g.strokeStyle = 'rgba(180,190,200,.35)';
-        g.lineWidth = 1;
-        g.beginPath();
-        g.moveTo(wx + 2, wy + 2); g.lineTo(wx + ww - 2, wy + wh - 2);
-        g.moveTo(wx + ww - 2, wy + 2); g.lineTo(wx + 2, wy + wh - 2);
-        g.stroke();
-      }
+      const ww = cw * 0.6, wh = fh * 0.48;
+      const wx = c * cw + (cw - ww) * 0.5;
+      const wy = f * fh + fh * 0.3;
+      fn({ f, c, seed, wx, wy, ww, wh, fy: f * fh });
     }
   }
+}
+function paintWall(g, w, h, brick) {
+  if (brick) {
+    g.fillStyle = '#7d4b3d';
+    g.fillRect(0, 0, w, h);
+    const bh = 9, bw = 20;
+    for (let y = 0; y < h; y += bh) {
+      const off = ((y / bh) | 0) % 2 ? bw * 0.5 : 0;
+      for (let x = -bw; x < w + bw; x += bw) {
+        const n = hash(((y * 3 + x) | 0) + 11);
+        g.fillStyle = n > 0.9 ? '#5c382e' : n > 0.55 ? '#a86452' : '#8d5344';
+        g.fillRect(x + off + 1, y + 1, bw - 2, bh - 2);
+      }
+    }
+  } else {
+    g.fillStyle = '#8b8983';
+    g.fillRect(0, 0, w, h);
+    g.strokeStyle = 'rgba(36,32,28,.4)';
+    g.lineWidth = 2;
+    for (let x = 0; x <= w; x += 36) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke(); }
+    for (let y = 0; y <= h; y += 52) { g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); }
+    g.fillStyle = 'rgba(28,26,22,.4)';
+    for (let y = 14; y < h; y += 52) for (let x = 10; x < w; x += 36) g.fillRect(x, y, 3, 3);
+  }
+  g.fillStyle = brick ? 'rgba(28,14,10,.32)' : 'rgba(18,16,14,.26)';
+  for (let i = 0; i < 16; i++) {
+    const x = (hash(i + 21) * (w - 4)) | 0;
+    const y = (hash(i + 44) * h * 0.75) | 0;
+    g.fillRect(x, y, 2 + (hash(i + 2) * 3) | 0, 16 + (hash(i + 8) * 46) | 0);
+  }
+  eachWindow(w, h, (win) => {
+    g.fillStyle = brick ? 'rgba(18,8,6,.6)' : 'rgba(16,14,12,.55)';
+    g.fillRect(0, win.fy, w, 5);
+    g.fillStyle = 'rgba(255,255,255,.16)';
+    g.fillRect(0, win.fy + 5, w, 2);
+    g.fillStyle = '#101218';
+    g.fillRect(win.wx - 5, win.wy - 5, win.ww + 10, win.wh + 12);
+    g.fillStyle = brick ? '#6a4034' : '#4a463e';
+    g.fillRect(win.wx - 5, win.wy + win.wh + 5, win.ww + 10, 6);
+    const roll = hash(win.seed);
+    const lit = roll > 0.46;
+    const shattered = !lit && hash(win.seed + 6) > 0.38;
+    const boarded = !lit && !shattered && hash(win.seed + 8) > 0.58;
+    g.fillStyle = !lit ? '#0c0e14' : roll > 0.84 ? '#ffb15a' : roll > 0.64 ? '#f4e2bc' : '#7eb6d4';
+    g.fillRect(win.wx, win.wy, win.ww, win.wh);
+    g.fillStyle = 'rgba(0,0,0,.38)';
+    g.fillRect(win.wx, win.wy, 4, win.wh);
+    g.fillRect(win.wx, win.wy, win.ww, 4);
+    g.fillStyle = 'rgba(8,10,14,.92)';
+    g.fillRect(win.wx + win.ww * 0.5 - 1, win.wy, 2, win.wh);
+    g.fillRect(win.wx, win.wy + win.wh * 0.46, win.ww, 2);
+    if (shattered) {
+      g.strokeStyle = 'rgba(214,224,232,.7)';
+      g.lineWidth = 1;
+      g.beginPath();
+      g.moveTo(win.wx + 3, win.wy + 3); g.lineTo(win.wx + win.ww - 3, win.wy + win.wh - 3);
+      g.moveTo(win.wx + win.ww * 0.25, win.wy + 2); g.lineTo(win.wx + win.ww - 2, win.wy + win.wh * 0.55);
+      g.stroke();
+    }
+    if (boarded) {
+      g.fillStyle = '#6b4e34';
+      for (let b = 2; b < win.wh - 2; b += 6) g.fillRect(win.wx, win.wy + b, win.ww, 3);
+    }
+  });
+  for (let i = 0; i < 360; i++) {
+    g.fillStyle = hash(i + 90) > 0.5 ? 'rgba(255,255,255,.05)' : 'rgba(0,0,0,.09)';
+    g.fillRect((hash(i + 3) * w) | 0, (hash(i + 9) * h) | 0, 2, 2);
+  }
+}
+function paintGlow(g, w, h) {
+  g.fillStyle = '#000';
+  g.fillRect(0, 0, w, h);
+  eachWindow(w, h, (win) => {
+    const roll = hash(win.seed);
+    if (roll <= 0.46) return;
+    g.fillStyle = roll > 0.84 ? '#ffb15a' : roll > 0.64 ? '#f4e2bc' : '#8ec4e4';
+    g.fillRect(win.wx + 3, win.wy + 3, win.ww - 6, win.wh - 6);
+  });
+}
+function scaleFacade(mat) {
+  mat.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader.replace('#include <uv_vertex>', `#include <uv_vertex>
+        #ifdef USE_INSTANCING
+          vec2 _sc = vec2(max(0.35, length(instanceMatrix[0].xyz)) * 0.2, max(0.35, length(instanceMatrix[1].xyz)) * 0.085);
+          #ifdef USE_MAP
+            vMapUv *= _sc;
+          #endif
+          #ifdef USE_EMISSIVEMAP
+            vEmissiveMapUv *= _sc;
+          #endif
+        #endif`);
+  };
 }
 
 function paintDeck(g, w, h) {
@@ -335,21 +391,21 @@ class World3D {
       spike: std(0.55, 0.4),
     };
     const aniso = Math.min(8, this.renderer.capabilities.getMaxAnisotropy() || 8);
-    const win = canvasTex(192, 256, paintFacade, true);
-    win.anisotropy = aniso;
-    this.mat.bldg = new THREE.MeshStandardMaterial({ color: 0xffffff, map: win, emissive: 0xffc080, emissiveMap: win, emissiveIntensity: 0.72, roughness: 0.78, metalness: 0.06 });
-    this.mat.bldg.onBeforeCompile = (shader) => {
-      shader.vertexShader = shader.vertexShader.replace('#include <uv_vertex>', `#include <uv_vertex>
-        #ifdef USE_INSTANCING
-          vec2 _sc = vec2(max(0.35, length(instanceMatrix[0].xyz)) * 0.22, max(0.35, length(instanceMatrix[1].xyz)) * 0.095);
-          #ifdef USE_MAP
-            vMapUv *= _sc;
-          #endif
-          #ifdef USE_EMISSIVEMAP
-            vEmissiveMapUv *= _sc;
-          #endif
-        #endif`);
+    const glow = canvasTex(256, 384, paintGlow, true);
+    glow.anisotropy = aniso;
+    const facade = (brick) => {
+      const map = canvasTex(256, 384, (g, w, h) => paintWall(g, w, h, brick), true);
+      map.anisotropy = aniso;
+      const mat = new THREE.MeshStandardMaterial({
+        color: 0xffffff, map, emissive: 0xffffff, emissiveMap: glow, emissiveIntensity: brick ? 1.05 : 0.95,
+        roughness: brick ? 0.9 : 0.86, metalness: 0.04,
+      });
+      scaleFacade(mat);
+      return mat;
     };
+    this.mat.bldgC = facade(false);
+    this.mat.bldgB = facade(true);
+    this.mat.bldg = this.mat.bldgC;
     const asphalt = canvasTex(256, 512, paintDeck, true);
     asphalt.anisotropy = aniso;
     this.mat.deck = new THREE.MeshStandardMaterial({ map: asphalt, roughness: 0.92, metalness: 0.04, color: 0xffffff, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 2 });
@@ -365,7 +421,14 @@ class World3D {
     this.mat.lamp = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
     this.mat.glass = new THREE.MeshStandardMaterial({ color: 0x9fd4e8, roughness: 0.15, metalness: 0.55, emissive: 0x123040, emissiveIntensity: 0.35 });
     this.ringMat = new THREE.MeshBasicMaterial({ map: radialTex('rgba(90,190,255,.55)', 'rgba(40,120,255,0)'), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false });
-    this.blobMat = new THREE.MeshBasicMaterial({ map: radialTex('rgba(0,0,0,.7)', 'rgba(0,0,0,0)'), transparent: true, depthWrite: false });
+    this.blobMat = new THREE.MeshBasicMaterial({ map: canvasTex(64, 64, (g) => {
+      const r = g.createRadialGradient(32, 32, 1, 32, 32, 31);
+      r.addColorStop(0, 'rgba(0,0,0,.82)');
+      r.addColorStop(0.28, 'rgba(0,0,0,.66)');
+      r.addColorStop(0.58, 'rgba(0,0,0,.16)');
+      r.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = r; g.fillRect(0, 0, 64, 64);
+    }), transparent: true, depthWrite: false });
     this.flashMat = new THREE.SpriteMaterial({ map: radialTex('#fff6d0', 'rgba(255,180,40,0)'), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false });
     this.flameMat = new THREE.SpriteMaterial({ map: radialTex('#ffd27a', 'rgba(255,60,0,0)'), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false });
   }
@@ -406,12 +469,15 @@ class World3D {
     this.deck.receiveShadow = true; this.deck.castShadow = false;
     this.quay = this.pool(this.unit, this.mat.quay, 24, false);
     this.quayLip = this.pool(this.unit, this.mat.quayLip, 24, false);
-    this.steel = this.pool(this.unit, this.mat.steel, 220, true);
-    this.cables = this.pool(this.cyl, this.mat.cable, 140, false);
+    this.steel = this.pool(this.unit, this.mat.steel, 320, true);
+    this.cables = this.pool(this.cyl, this.mat.cable, 160, false);
 
-    this.bldg = this.pool(this.unit, this.mat.bldg, 48, false);
-    this.trim = this.pool(this.unit, this.mat.trim, 320, false);
-    this.lamps = this.pool(this.unit, this.mat.lamp, 80, false);
+    this.bldgC = this.pool(this.unit, this.mat.bldgC, 32, false);
+    this.bldgB = this.pool(this.unit, this.mat.bldgB, 32, false);
+    this.bldg = this.bldgC;
+    this.roofs = this.pool(new THREE.CylinderGeometry(0.5, 0.5, 1, 8), this.mat.trim, 40, false);
+    this.trim = this.pool(this.unit, this.mat.trim, 640, false);
+    this.lamps = this.pool(this.unit, this.mat.lamp, 180, false);
     this.signs = this.pool(this.unit, new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }), 40, false);
     this.bSpecs = [];
     for (let i = 0; i < 48; i++) {
@@ -424,7 +490,10 @@ class World3D {
         d: 2.6 + hash(i + 2) * 4.4,
         h: 8 + Math.pow(hash(i + 4), 1.15) * 40,
         x: side * (ROAD_W / 2 + 1.5 + row * 3.6 + hash(i + 8) * 1.1),
-        tint: ['#d5d0c8', '#b7c0cc', '#c4a090', '#9aa3b0'][i % 4],
+        kind: hash(i + 3) > 0.46 ? 'brick' : 'concrete',
+        tint: hash(i + 3) > 0.46
+          ? ['#f3ebe4', '#efe0d4', '#e6d2c4', '#f7f1ea'][i % 4]
+          : ['#d5d8dc', '#c9ced4', '#e4e0d8', '#b7bdc4'][i % 4],
         sign: hash(i + 5) > 0.55,
         signCol: ['#39e0ff', '#ff4d6a', '#ffd24a', '#b388ff'][i % 4],
         fire: hash(i + 6) > 0.8,
@@ -727,8 +796,8 @@ class World3D {
     this.compMat = new THREE.ShaderMaterial({
       uniforms: {
         tDiffuse: { value: null }, tBloom: { value: null }, uBloom: { value: 0.4 }, uFlash: { value: 0 },
-        uFlashCol: { value: new THREE.Color('#fff') }, uVig: { value: 0.22 }, uContrast: { value: 1.12 },
-        uSat: { value: 1.16 }, uGrain: { value: 0 }, uTime: { value: 0 }, uAberr: { value: 0 }, uSlow: { value: 0 },
+        uFlashCol: { value: new THREE.Color('#fff') }, uVig: { value: 0.2 }, uContrast: { value: 1.2 },
+        uSat: { value: 1.1 }, uGrain: { value: 0 }, uTime: { value: 0 }, uAberr: { value: 0 }, uSlow: { value: 0 },
         uLift: { value: new THREE.Color('#9fd0dd') }, uGain: { value: new THREE.Color('#ffd2b0') },
         uTexel: { value: new THREE.Vector2(1 / 1280, 1 / 720) },
       },
@@ -746,7 +815,8 @@ class World3D {
           vec3 e=texture2D(tDiffuse,uv+vec2(uTexel.x,0.0)).rgb;
           vec3 w=texture2D(tDiffuse,uv-vec2(uTexel.x,0.0)).rgb;
           float edge=abs(luma(n)-luma(s))+abs(luma(e)-luma(w));
-          c=mix(c,(n+s+e+w)*0.25,clamp(edge*1.7,0.0,0.45));
+          vec3 blur=(n+s+e+w)*0.25;
+          c += (c-blur) * smoothstep(0.015, 0.2, edge) * 0.7;
           c += texture2D(tBloom, uv).rgb * uBloom;
           c = clamp((c*(2.51*c+0.03))/(c*(2.43*c+0.59)+0.14), 0.0, 1.0);
           c = (c-0.5)*uContrast+0.5;
@@ -757,7 +827,7 @@ class World3D {
           float v = smoothstep(0.28, 1.15, length((uv-0.5)*vec2(1.05, 0.9)));
           c *= mix(1.0, 1.0-uVig, v);
           if (uGrain > 0.0) { float g=fract(sin(dot(uv*vec2(uTime*1.7,1.3), vec2(12.9898,78.233)))*43758.5453); c += (g-0.5)*uGrain; }
-          c = pow(max(c, 0.0), vec3(0.9)) * 1.04 + 0.004;
+          c = pow(max(c, 0.0), vec3(0.97)) * 1.02;
           c = mix(c, uFlashCol, clamp(uFlash, 0.0, 0.5));
           gl_FragColor = vec4(clamp(c,0.0,1.0), 1.0);
         }`,
@@ -814,10 +884,10 @@ class World3D {
   xz(x, at, dist) { return { x: (x - ROAD_C) * SCALE, z: -(at - dist) * SCALE }; }
   zOfY(y, game) { return (y - game.PY) * SCALE; }
 
-  setBox(mesh, i, x, y, z, sx, sy, sz, color, rotY) {
+  setBox(mesh, i, x, y, z, sx, sy, sz, color, rotY, rotX) {
     _dummy.position.set(x, y, z);
-    _dummy.rotation.set(0, rotY || 0, 0);
-    _dummy.scale.set(sx, sy, sz);
+    _dummy.rotation.set(rotX || 0, rotY || 0, 0);
+    _dummy.scale.set(Math.max(0.02, sx), Math.max(0.02, sy), Math.max(0.02, sz));
     _dummy.updateMatrix();
     mesh.setMatrixAt(i, _dummy.matrix);
     if (color) mesh.setColorAt(i, color);
@@ -880,7 +950,7 @@ class World3D {
     this.scene.fog.color.set(b.fog); this.scene.fog.density = b.fogD;
     this.hemi.color.set(b.hemi); this.hemi.groundColor.set(b.ground);
     this.sun.color.set(b.sun); this.sun.intensity = b.sunI * (this.lightning > 0.2 ? 1.8 : 1);
-    this.ambient.intensity = 0.26 + (b.lightning ? 0.05 : 0);
+    this.ambient.intensity = 0.18 + (b.lightning ? 0.05 : 0);
     const sky = this.sky.material.uniforms;
     sky.uTop.value.set(b.skyTop); sky.uHor.value.set(b.fog); sky.uSun.value.set(b.sun);
     sky.uTime.value = this.time; sky.uStars.value = b.stars; sky.uFlash.value = this.lightning || 0;
@@ -930,19 +1000,23 @@ class World3D {
     const red = _col.set('#e04a38');
     const postStep = 2.5;
     const p0 = Math.floor(distM / postStep) * postStep - postStep;
-    for (let i = 0; i < 36 && si < 200; i++) {
+    for (let i = 0; i < 28 && si < 240; i++) {
       const D = p0 + i * postStep;
       const z = -(D - distM);
-      this.setBox(this.steel, si++, -ROAD_W / 2, 0.72, z, 0.16, 1.4, 0.16, red);
-      this.setBox(this.steel, si++, ROAD_W / 2, 0.72, z, 0.16, 1.4, 0.16, red);
+      this.setBox(this.steel, si++, -ROAD_W / 2, 0.78, z, 0.1, 1.5, 0.1, red);
+      this.setBox(this.steel, si++, ROAD_W / 2, 0.78, z, 0.1, 1.5, 0.1, red);
+      this.setBox(this.steel, si++, -ROAD_W / 2, 1.56, z, 0.16, 0.08, 0.16, _colB.set('#f4f1ea'));
+      this.setBox(this.steel, si++, ROAD_W / 2, 1.56, z, 0.16, 0.08, 0.16, _colB);
     }
-    for (let i = 0; i < 10 && si < 210; i++) {
+    for (let i = 0; i < 10 && si < 280; i++) {
       const D = base + (i - 2) * SEG + SEG / 2;
       const z = -(D - distM);
-      this.setBox(this.steel, si++, -ROAD_W / 2, 1.38, z, 0.14, 0.1, SEG, red);
-      this.setBox(this.steel, si++, ROAD_W / 2, 1.38, z, 0.14, 0.1, SEG, red);
-      this.setBox(this.steel, si++, -ROAD_W / 2 + 0.15, 0.22, z, 0.32, 0.2, SEG * 0.98, _colB.set('#9a341f'));
-      this.setBox(this.steel, si++, ROAD_W / 2 - 0.15, 0.22, z, 0.32, 0.2, SEG * 0.98, _colB);
+      this.setBox(this.steel, si++, -ROAD_W / 2, 1.42, z, 0.08, 0.08, SEG, _col.set('#f2efe8'));
+      this.setBox(this.steel, si++, ROAD_W / 2, 1.42, z, 0.08, 0.08, SEG, _col);
+      this.setBox(this.steel, si++, -ROAD_W / 2, 0.72, z, 0.06, 0.06, SEG, red);
+      this.setBox(this.steel, si++, ROAD_W / 2, 0.72, z, 0.06, 0.06, SEG, red);
+      this.setBox(this.steel, si++, -ROAD_W / 2 + 0.15, 0.16, z, 0.28, 0.16, SEG * 0.98, _colB.set('#9a341f'));
+      this.setBox(this.steel, si++, ROAD_W / 2 - 0.15, 0.16, z, 0.28, 0.16, SEG * 0.98, _colB);
     }
     const span = 58;
     const t0 = Math.floor(distM / span) * span - span;
@@ -961,14 +1035,16 @@ class World3D {
       }
     }
     let li = 0;
-    for (let i = 0; i < 16 && li < 76; i++) {
+    for (let i = 0; i < 14 && li < 160; i++) {
       const D = p0 + i * postStep * 2;
       const z = -(D - distM);
-      if (z > 14 || z < -78) continue;
+      if (z > 8 || z < -78) continue;
       for (const side of [-1, 1]) {
-        const x = side * (ROAD_W / 2 - 0.02);
-        this.setBox(this.lamps, li++, x, 0.95, z, 0.07, 1.7, 0.07, _col.set('#241c16'));
-        this.setBox(this.lamps, li++, x, 1.82, z, 0.28, 0.1, 0.34, _col.set('#ffc56b'));
+        const x = side * (ROAD_W / 2 - 0.08);
+        this.setBox(this.lamps, li++, x, 1.15, z, 0.07, 2.15, 0.07, _col.set('#1c1814'));
+        this.setBox(this.lamps, li++, x - side * 0.28, 2.18, z, 0.55, 0.06, 0.06, _col.set('#2a241c'));
+        this.setBox(this.lamps, li++, x - side * 0.52, 2.08, z, 0.16, 0.1, 0.22, _col.set('#14110e'));
+        this.setBox(this.lamps, li++, x - side * 0.52, 2.0, z, 0.1, 0.08, 0.14, _col.set('#ffe1a4'));
       }
     }
     this.commit(this.lamps, li);
@@ -983,11 +1059,11 @@ class World3D {
           const D0 = t0 + s * span + u0 * span, D1 = t0 + s * span + u1 * span;
           _a.set(x, cableY(u0), -(D0 - distM));
           _b.set(x, cableY(u1), -(D1 - distM));
-          this.setCyl(ci++, _a, _b);
-          if (k % 2 === 0 && ci < 136) {
+          if (this.setCyl(ci, _a, _b)) ci++;
+          if (k % 2 === 0 && ci < 150) {
             _a.set(x, cableY(u0), -(D0 - distM));
             _b.set(x > 0 ? ROAD_W / 2 : -ROAD_W / 2, 1.35, -(D0 - distM));
-            this.setCyl(ci++, _a, _b);
+            if (this.setCyl(ci, _a, _b)) ci++;
           }
         }
       }
@@ -999,15 +1075,17 @@ class World3D {
   }
 
   setCyl(i, a, b) {
+    if ((a.z + b.z) * 0.5 > 1.4) return false;
     _dummy.position.copy(a).add(b).multiplyScalar(0.5);
     _dir.copy(b).sub(a);
     const len = Math.max(0.05, _dir.length());
     _dir.multiplyScalar(1 / len);
     _dummy.quaternion.setFromUnitVectors(_up, _dir);
-    _dummy.scale.set(1, len, 1);
+    _dummy.scale.set(0.7, len, 0.7);
     _dummy.updateMatrix();
     this.cables.setMatrixAt(i, _dummy.matrix);
-    this.cables.setColorAt(i, _col.set('#2c2c2c'));
+    this.cables.setColorAt(i, _col.set('#4a525c'));
+    return true;
   }
 
   updateCity(game) {
@@ -1015,16 +1093,19 @@ class World3D {
     const span = 240;
     const base = Math.floor(distM / span) * span;
     const cap = this.tier.buildings;
-    let n = 0, sn = 0, fi = 0, tn = 0;
+    let nc = 0, nb = 0, sn = 0, fi = 0, tn = 0, rn = 0;
     let visK = 1;
     const trim = (x, y, z, sx, sy, sz, color) => {
-      if (tn >= 310 || visK < 0.05) return;
+      if (tn >= 620 || visK < 0.05) return;
       this.setBox(this.trim, tn++, x, y * visK, z, sx, sy * visK, sz, color);
     };
     for (let i = 0; i < cap; i++) {
       const s = this.bSpecs[i];
       for (const extra of [0, span]) {
-        if (n >= 48) break;
+        const brick = s.kind === 'brick';
+        const mesh = brick ? this.bldgB : this.bldgC;
+        const n = brick ? nb : nc;
+        if (n >= 32) continue;
         const D = base + (s.z0 % span) + extra - 24;
         const z = -(D - distM);
         // Drop buildings whose near face has reached the camera. A block at the
@@ -1034,47 +1115,66 @@ class World3D {
         const vis = nearFace > 1.6 ? clamp((4.2 - nearFace) / 2.6, 0.04, 1) : 1;
         visK = vis;
         _col.set(s.tint);
-        this.setBox(this.bldg, n++, s.x, s.h * vis / 2, z, s.w, s.h * vis, s.d, _col);
+        this.setBox(mesh, n, s.x, s.h * vis / 2, z, s.w, s.h * vis, s.d, _col);
+        if (brick) nb++; else nc++;
         const side = Math.sign(s.x) || 1;
-        _col.set('#5e6568');
-        trim(s.x, 0.55, z, s.w * 1.14, 1.15, s.d * 1.14, _col);
-        _col.set('#161412');
-        _colB.set(s.tint);
-        _col.lerp(_colB, 0.22);
-        trim(s.x, s.h + 0.24, z, s.w * 1.06, 0.46, s.d * 1.06, _col);
-        _col.set(s.tint).multiplyScalar(0.82);
-        trim(s.x, s.h - 0.02, z, s.w * 1.12, 0.18, s.d * 1.12, _col);
-        trim(s.x - side * (s.w * 0.5 + 0.07), 1.2, z, 0.14, 2.3, Math.max(0.8, s.d * 0.86), _col.set('#23262c'));
-        if (hash(i + 11) > 0.42) {
-          const ax = s.x + (hash(i + 12) - 0.5) * s.w * 0.35;
-          trim(ax, s.h + 0.95, z, 0.07, 1.15, 0.07, _col.set('#1a1a1a'));
-          trim(ax, s.h + 1.55, z, 0.26, 0.07, 0.26, _col.set('#e6e6ea'));
-        } else if (hash(i + 15) > 0.35) {
-          trim(s.x + (hash(i + 16) - 0.5) * s.w * 0.3, s.h + 0.62, z, Math.max(0.5, s.w * 0.28), 0.42, Math.max(0.45, s.d * 0.26), _col.set('#3e4450'));
+        const face = s.x - side * (s.w * 0.5);
+        _col.set(brick ? '#5a4038' : '#5e6568');
+        trim(s.x, 0.42, z, s.w * 1.08, 0.84, s.d * 1.08, _col);
+        _col.set('#1a1816');
+        trim(s.x, s.h + 0.55, z, s.w * 1.02, 0.7, s.d * 1.02, _col);
+        _col.set(brick ? '#6e5048' : '#8d9298');
+        trim(s.x, s.h + 0.08, z, s.w * 1.1, 0.16, s.d * 1.1, _col);
+        trim(s.x, s.h * 0.36, z, s.w * 1.06, 0.12, s.d * 1.06, _col);
+        trim(s.x, s.h * 0.68, z, s.w * 1.06, 0.12, s.d * 1.06, _col);
+        _col.set('#23262c');
+        trim(s.x - s.w * 0.48, s.h * 0.5, z - s.d * 0.48, 0.16, s.h * 0.98, 0.16, _col);
+        trim(s.x + s.w * 0.48, s.h * 0.5, z - s.d * 0.48, 0.16, s.h * 0.98, 0.16, _col);
+        trim(s.x - s.w * 0.48, s.h * 0.5, z + s.d * 0.48, 0.16, s.h * 0.98, 0.16, _col);
+        trim(s.x + s.w * 0.48, s.h * 0.5, z + s.d * 0.48, 0.16, s.h * 0.98, 0.16, _col);
+        trim(face - side * 0.22, s.h * 0.42, z, 0.34, 0.08, Math.min(2.4, s.d * 0.62), _col.set('#2a3038'));
+        trim(face - side * 0.22, s.h * 0.7, z, 0.34, 0.08, Math.min(2.2, s.d * 0.5), _col);
+        const roof = hash(i + 11);
+        const ax = s.x + (hash(i + 12) - 0.5) * s.w * 0.4;
+        const az = z + (hash(i + 13) - 0.5) * s.d * 0.3;
+        if (roof > 0.66 && rn < 36) {
+          this.setBox(this.roofs, rn++, ax, (s.h + 1.15) * vis, az, 0.72, 1.35 * vis, 0.72, _col.set('#6a727a'));
+          trim(ax, s.h + 1.9, z, 0.95, 0.14, 0.95, _col.set('#3c444c'));
+          trim(ax - 0.28, s.h + 0.35, z, 0.08, 0.7, 0.08, _col.set('#2a3036'));
+          trim(ax + 0.28, s.h + 0.35, z, 0.08, 0.7, 0.08, _col);
+        } else if (roof > 0.34) {
+          trim(ax, s.h + 1.35, z, 0.07, 2.3, 0.07, _col.set('#14181c'));
+          trim(ax, s.h + 2.15, z, 0.85, 0.05, 0.05, _col);
+          trim(ax, s.h + 1.7, z, 0.05, 0.05, 0.55, _col);
+        } else {
+          trim(s.x + (hash(i + 16) - 0.5) * s.w * 0.25, s.h + 0.7, z, Math.max(0.7, s.w * 0.32), 0.55, Math.max(0.55, s.d * 0.28), _col.set('#3a424c'));
+          trim(s.x, s.h + 1.05, z + 0.15, 0.28, 0.28, 0.28, _col.set('#2a3138'));
         }
-        if (hash(i + 17) > 0.5) {
-          trim(s.x - side * (s.w * 0.5 + 0.42), 2.55, z, 0.85, 0.08, Math.min(2.4, s.d * 0.62), _col.set(s.signCol));
+        if (hash(i + 17) > 0.55) {
+          trim(s.x + side * s.w * 0.22, s.h * 0.92, z, s.w * 0.28, s.h * 0.16, s.d * 0.4, _col.set('#14110e'));
         }
         if (s.sign && sn < 36) {
-          const sx = s.x - side * (s.w * 0.5 + 0.1);
+          const sx = face - side * 0.12;
           const sh = 0.55 + hash(i + 4) * 0.45;
           const sw = 1.05 + hash(i + 3) * 0.7;
           const sy = Math.max(3.4, s.h * (0.42 + hash(i + 8) * 0.28));
-          this.setBox(this.signs, sn++, sx, sy, z, 0.18, sh + 0.22, sw + 0.22, _col.set('#12141a'));
-          this.setBox(this.signs, sn++, sx - side * 0.08, sy, z, 0.08, sh, sw, _colB.set(s.signCol));
+          this.setBox(this.signs, sn++, sx, sy * vis, z, 0.16, (sh + 0.22) * vis, sw + 0.18, _col.set('#12141a'));
+          this.setBox(this.signs, sn++, sx - side * 0.08, sy * vis, z, 0.06, sh * vis, sw, _colB.set(s.signCol));
         }
         if (s.fire && fi < this.tier.fires) {
-          this.fires[fi].position.set(s.x, s.h + 0.4, z);
+          this.fires[fi].position.set(s.x, s.h * vis + 0.4, z);
           this.fires[fi].intensity = 18 * (this.biome ? this.biome.fire : 0.4) * (0.75 + Math.sin(this.time * 6 + i) * 0.25);
           const fl = this.flames[fi];
           fl.visible = true;
-          fl.position.set(s.x, s.h + 0.8 + Math.sin(this.time * 8 + i) * 0.15, z);
+          fl.position.set(s.x, s.h * vis + 0.8 + Math.sin(this.time * 8 + i) * 0.15, z);
           fl.scale.set(1.8, 2.6, 1);
           fi++;
         }
       }
     }
-    this.commit(this.bldg, n);
+    this.commit(this.bldgC, nc);
+    this.commit(this.bldgB, nb);
+    this.commit(this.roofs, rn);
     this.commit(this.trim, tn);
     this.commit(this.signs, sn);
     for (let i = fi; i < 4; i++) { this.fires[i].intensity = 0; this.flames[i].visible = false; }
@@ -1248,7 +1348,7 @@ class World3D {
       const s = this.flashes[i];
       const p = this.muzzlePos[i];
       s.visible = !!(flashOn && p);
-      if (s.visible) { s.position.copy(p); s.scale.setScalar(0.45 + (i % 3) * 0.08); s.material.color.copy(_col); }
+      if (s.visible) { s.position.copy(p); s.scale.setScalar(0.72 + (i % 3) * 0.1); s.material.color.copy(_col); }
     }
     if (flashOn && this.muzzlePos[0]) {
       this.muzzleLight.position.copy(this.muzzlePos[0]); this.muzzleLight.intensity = 6;
@@ -1514,10 +1614,10 @@ class World3D {
     const aspect = this.camera.aspect || 1;
     const wide = aspect >= 1.15;
     const tall = aspect < 0.9;
-    const chaseY = (wide ? 2.2 : tall ? 2.7 : 2.35) + h * 0.7 + (boss ? 0.55 : 0) + (slow ? 0.18 : 0);
-    const chaseZ = (wide ? 3.85 : tall ? 5.1 : 4.2) + h * 0.8 + (boss ? 0.8 : 0);
-    const lookZ = (wide ? -4.8 : -6.2) - h * 1.6 - (boss ? 1.8 : 0);
-    const lookY = wide ? 0.7 : 0.85;
+    const chaseY = (wide ? 2.42 : tall ? 2.75 : 2.48) + h * 0.7 + (boss ? 0.55 : 0) + (slow ? 0.18 : 0);
+    const chaseZ = (wide ? 4.15 : tall ? 5.15 : 4.35) + h * 0.8 + (boss ? 0.8 : 0);
+    const lookZ = (wide ? -4.35 : -6.0) - h * 1.6 - (boss ? 1.8 : 0);
+    const lookY = wide ? 0.62 : 0.82;
     const menu = game.state !== 'play';
     let desired, look;
     if (menu && this.intro <= 0) {
@@ -1557,7 +1657,7 @@ class World3D {
     const steer = ((game.targetX || game.px) - game.px) / 160;
     this.camera.rotateZ(-steer * 0.05);
     const kick = game.gateKick || 0;
-    const fov = (wide ? 54 : tall ? 60 : 56) + h * 3.5 + k * 7 + (slow ? -4 : 0) + (boss ? 2.5 : 0) + kick * 7;
+    const fov = (wide ? 52 : tall ? 60 : 55) + h * 3.5 + k * 7 + (slow ? -4 : 0) + (boss ? 2.5 : 0) + kick * 7;
     if (Math.abs(this.camera.fov - fov) > 0.2) { this.camera.fov = fov; this.camera.updateProjectionMatrix(); }
     this.sun.position.set(this.camX + 10, 18, this.camera.position.z + 6);
     this.sun.target.position.set(this.camX, 0, this.camera.position.z - 12);
