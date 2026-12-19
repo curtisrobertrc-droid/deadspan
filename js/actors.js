@@ -409,18 +409,22 @@ function createGear(scene) {
   };
   const kits = {
     soldier: [
-      piece(0, 1.58, -0.5, 0.74, 0.88, 0.36, '#152033', 70),
-      piece(0, 2.08, -0.46, 0.66, 0.2, 0.34, '#2a3c52', 70),
-      piece(-0.2, 1.82, -0.28, 0.07, 0.72, 0.08, '#0c1016', 70),
-      piece(0.2, 1.82, -0.28, 0.07, 0.72, 0.08, '#0c1016', 70),
-      piece(-0.74, 2.18, 0.02, 0.46, 0.14, 0.42, '#8ea0b4', 70),
-      piece(0.74, 2.18, 0.02, 0.46, 0.14, 0.42, '#8ea0b4', 70),
-      piece(0, 2.7, 0.48, 1.28, 0.07, 0.42, '#10161e', 70, -0.42, 0),
-      piece(0, 2.58, 0.54, 0.7, 0.18, 0.07, '#7ec8ea', 70),
-      piece(0.82, 1.42, 0.28, 0.08, 0.09, 1.35, '#14161c', 70),
-      piece(0.82, 1.34, -0.48, 0.16, 0.34, 0.42, '#6a4630', 70),
-      piece(0.82, 1.48, 1.12, 0.05, 0.05, 0.62, '#5c656e', 70),
-      piece(0.82, 1.16, 0.15, 0.08, 0.24, 0.12, '#101216', 70),
+      // Slim pack: ~33% narrower and shallower than the old slab, with a lid and a pouch.
+      piece(0, 1.52, -0.4, 0.5, 0.7, 0.24, '#152033', 70),
+      piece(0, 1.9, -0.38, 0.42, 0.08, 0.2, '#243044', 70),
+      piece(0, 1.38, -0.53, 0.22, 0.2, 0.05, '#3a5168', 70),
+      piece(-0.12, 1.78, -0.26, 0.045, 0.5, 0.05, '#0c1016', 70),
+      piece(0.12, 1.78, -0.26, 0.045, 0.5, 0.05, '#0c1016', 70),
+      // Shoulder caps sit on the vest, they do not stick past the arms.
+      piece(-0.46, 2.1, 0.02, 0.24, 0.09, 0.24, '#8ea0b4', 70),
+      piece(0.46, 2.1, 0.02, 0.24, 0.09, 0.24, '#8ea0b4', 70),
+      piece(0, 2.68, 0.42, 1.05, 0.06, 0.32, '#10161e', 70, -0.35, 0),
+      piece(0, 2.56, 0.5, 0.62, 0.16, 0.06, '#7ec8ea', 70),
+      // Rifle hugs the right ribs. Long axis is +Z, which yaw turns down the bridge.
+      piece(0.34, 1.32, 0.32, 0.06, 0.07, 0.72, '#1a1c22', 70),
+      piece(0.34, 1.26, -0.1, 0.07, 0.14, 0.2, '#5c4030', 70),
+      piece(0.34, 1.35, 0.86, 0.035, 0.035, 0.36, '#4e565f', 70),
+      piece(0.34, 1.16, 0.22, 0.045, 0.12, 0.07, '#101216', 70),
     ],
     shambler: [
       piece(0.78, 1.92, 0.2, 0.34, 0.46, 0.07, '#6a4032', 90, 0.35, 0.85),
@@ -669,7 +673,7 @@ class CharacterCast {
         const recoil = shooting ? 0.02 + Math.sin(view.time * 28 + i) * 0.035 : 0.11;
         this.put(part, counts.soldier, (gx - ROAD_C) * SCALE, 0.0, gz * SCALE, YAW.soldier + Math.sin(i) * 0.04, sc, recoil, clipId, phase, team, 0, 0, 1, 1, 1, 'soldier');
         if (this.muzzles.length < 8) {
-          this._tip.set(0.82, 1.48, 1.46).applyMatrix4(this._d.matrix);
+          this._tip.set(0.34, 1.35, 1.04).applyMatrix4(this._d.matrix);
           this.muzzles.push(this._tip.clone());
         }
         placeShadow((gx - ROAD_C) * SCALE, gz * SCALE, 0.62 * sc * part.ch.rec.height * 0.34);
