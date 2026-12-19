@@ -147,18 +147,30 @@ void main() {
       albedo *= mix(0.92, 1.06, grain);
     }
   } else if (zombie > 0.5) {
-    albedo *= 0.86;
     if (abs(mat - 0.0) < 0.5) {
-      albedo *= mix(0.7, 1.14, grain);
-      albedo = mix(albedo, albedo * vec3(0.55, 0.72, 0.42), smoothstep(0.68, 0.92, fine) * 0.55);
+      vec3 hide = vec3(0.46, 0.54, 0.36);
+      vec3 jacket = mix(vec3(0.16, 0.11, 0.09), vCol, 0.12);
+      vec3 trousers = vec3(0.055, 0.06, 0.065);
+      float head = smoothstep(2.2, 2.42, vBind.y);
+      float hands = smoothstep(0.58, 0.92, abs(vBind.x)) * smoothstep(0.85, 1.2, vBind.y) * (1.0 - head);
+      float legs = smoothstep(1.2, 0.72, vBind.y);
+      albedo = mix(jacket, hide, clamp(head + hands, 0.0, 1.0));
+      albedo = mix(albedo, trousers, legs);
+      albedo *= mix(0.88, 1.08, grain);
+      albedo = mix(albedo, albedo * vec3(0.72, 0.8, 0.62), smoothstep(0.72, 0.94, fine) * head * 0.45);
       float jaw = smoothstep(0.18, 0.4, vBind.z) * smoothstep(2.12, 2.32, vBind.y) * smoothstep(2.58, 2.4, vBind.y);
       float brow = smoothstep(0.16, 0.38, vBind.z) * smoothstep(2.68, 2.86, vBind.y) * smoothstep(3.02, 2.88, vBind.y);
-      albedo = mix(albedo, albedo * vec3(0.32, 0.38, 0.28), jaw * 0.85);
-      albedo *= mix(1.0, 0.48, brow);
+      float socket = smoothstep(0.18, 0.4, vBind.z) * smoothstep(2.42, 2.55, vBind.y) * smoothstep(2.82, 2.66, vBind.y);
+      albedo = mix(albedo, albedo * vec3(0.45, 0.5, 0.4), jaw * 0.75);
+      albedo *= mix(1.0, 0.55, brow);
+      albedo = mix(albedo, vec3(0.07, 0.06, 0.05), socket * 0.9);
     } else if (abs(mat - 1.0) < 0.5 || abs(mat - 4.0) < 0.5) {
       float tear = smoothstep(0.7, 0.92, grain);
-      albedo *= mix(0.75, 1.1, fine);
-      albedo = mix(albedo, albedo * vec3(0.32, 0.28, 0.24), tear * 0.8);
+      albedo = mix(vec3(0.14, 0.1, 0.09), vCol, 0.12);
+      albedo *= mix(0.82, 1.08, fine);
+      albedo = mix(albedo, albedo * vec3(0.28, 0.24, 0.2), tear * 0.85);
+    } else if (abs(mat - 3.0) < 0.5) {
+      albedo = vec3(0.055, 0.06, 0.065) * mix(0.9, 1.05, fine);
     } else if (abs(mat - 2.0) < 0.5) {
       albedo = mix(albedo, vec3(0.26, 0.14, 0.12), 0.4);
       albedo *= mix(0.72, 1.05, grain);
@@ -196,12 +208,13 @@ void main() {
   vec3 amb = mix(uGround, uSky, sky);
   float cavity = smoothstep(-0.15, 0.8, N.y);
   albedo *= mix(soldier > 0.5 ? 0.58 : 0.5, 1.0, cavity);
-  vec3 col = albedo * (amb * (soldier > 0.5 ? 0.72 : 0.9) + uSunColor * (0.06 + 1.02 * key));
+  float sunAmt = soldier > 0.5 ? (0.06 + 1.02 * key) : (0.04 + 0.55 * key);
+  vec3 col = albedo * (amb * (soldier > 0.5 ? 0.72 : 0.5) + uSunColor * sunAmt);
   vec3 H = normalize(L + V);
   col += uSunColor * pow(max(dot(N, H), 0.0), specPow) * specAmt;
   float rimPow = soldier > 0.5 ? 1.55 : 2.35;
   float rim = pow(1.0 - max(dot(N, V), 0.0), rimPow);
-  col += uRim * rim * (soldier > 0.5 ? 1.05 : 0.48);
+  col += uRim * rim * (soldier > 0.5 ? 1.05 : 0.2);
   float eye = 0.0;
   if (goblin > 0.5 && abs(mat - 3.0) < 0.5) eye = 1.0;
   if (zombie > 0.5 && abs(mat - 7.0) < 0.5) eye = 1.0;
@@ -255,12 +268,12 @@ function readChars(meta, buffer) {
 // from the uniform. Tint weights are 0..1 mix toward the per-instance team color.
 const RECOLOR = {
   soldier: { 0: [0.93, 0.74, 0.56], 4: [0.05, 0.08, 0.1], 5: [0.16, 0.22, 0.3] },
-  zombie: { 0: [0.46, 0.58, 0.3], 2: [0.32, 0.14, 0.12], 5: [0.78, 0.74, 0.64], 6: [0.2, 0.15, 0.12], 7: [0.22, 0.04, 0.03] },
+  zombie: { 0: [0.58, 0.62, 0.48], 1: [0.27, 0.22, 0.2], 2: [0.32, 0.14, 0.12], 3: [0.1, 0.11, 0.13], 4: [0.16, 0.15, 0.14], 5: [0.72, 0.68, 0.58], 6: [0.2, 0.15, 0.12], 7: [0.12, 0.03, 0.02] },
   goblin: { 0: [0.4, 0.52, 0.22], 2: [0.95, 0.92, 0.84], 3: [0.22, 0.04, 0.03] },
 };
 const TINT_W = {
   soldier: [0, 0.82, 0, 0.45, 0, 0.35],
-  zombie: [0.2, 0.96, 0, 0, 0.9, 0, 0, 0],
+  zombie: [0.06, 0.32, 0, 0, 0.22, 0, 0, 0],
   goblin: [0.28, 0.82, 0, 0],
 };
 
@@ -426,12 +439,8 @@ function createGear(scene) {
       piece(0.34, 1.35, 0.86, 0.035, 0.035, 0.36, '#4e565f', 70),
       piece(0.34, 1.16, 0.22, 0.045, 0.12, 0.07, '#101216', 70),
     ],
-    shambler: [
-      piece(0.78, 1.92, 0.2, 0.34, 0.46, 0.07, '#6a4032', 90, 0.35, 0.85),
-    ],
-    runner: [
-      piece(-0.55, 1.62, 0.28, 0.46, 0.78, 0.08, '#9a3030', 90, 0, -0.7),
-    ],
+    shambler: [],
+    runner: [],
     brute: [
       piece(-0.82, 2.22, 0.12, 0.46, 0.4, 0.46, '#2a221c', 24),
       piece(0.9, 2.02, 0.1, 0.54, 0.28, 0.42, '#3d3228', 24),
